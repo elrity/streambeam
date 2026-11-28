@@ -1692,7 +1692,7 @@ const views = {
         <span class="label">${it ? (P.live ? '<i class="live-dot"></i>Live' : esc(fmtOf(it.url))) : 'Idle'}${P.subName ? ' · CC' : ''}</span>
         <div class="np-title">${it ? esc(it.title) : 'Nothing playing'}</div></div></div>
       <div class="np-r"><div class="seek"><input type="range" id="seek" min="0" max="${Math.max(1, Math.round(P.dur))}" step="1" value="${Math.round(P.pos)}" style="--p:${pct}%" ${!it || P.live ? 'disabled' : ''} aria-label="Seek">
-        <div class="times"><span id="tPos">${fmt(P.pos)}</span><span id="tDur">${P.live ? 'LIVE' : '-' + fmt(P.dur - P.pos)}</span></div></div>
+        <div class="times"><span id="tPos">${fmt(P.pos)}</span><span id="tDur">${P.live ? 'LIVE' : P.dur ? '-' + fmt(P.dur - P.pos) : '--:--'}</span></div></div>
       <div class="transport ${hasPrev() ? 'six' : ''}">
         <button class="round" data-act="back" aria-label="Back ${S.settings.skip} seconds" ${!it ? 'disabled' : ''}>${icon('back')}</button>
         <button class="round sm" data-act="stop" aria-label="Stop" ${!it ? 'disabled' : ''}>${icon('stop')}</button>
@@ -1704,7 +1704,6 @@ const views = {
         <input type="range" id="vol" min="0" max="100" value="${P.muted ? 0 : Math.round(P.vol * 100)}" style="--p:${P.muted ? 0 : P.vol * 100}%" aria-label="Volume"></div>
       <div class="pills">
         <button class="btn sm devpill" data-act="devices">${icon(dev?.icon || (S.device === 'local' ? 'phone' : 'cast'))}<span>${esc(devLabel)}</span></button>
-        ${canFs() ? `<button class="btn sm" data-act="fullscreen">${icon('expand')}Full screen</button>` : ''}
         <button class="btn sm" data-act="rate" aria-label="Playback speed"><span class="mono">${P.rate}×</span></button>
         <button class="btn sm" data-act="subs" aria-pressed="${!!P.subName}">${icon('cc')}${P.subName ? 'Off' : ''}</button></div>
       ${S.queue.length ? `<div class="note"><span class="label">Up next</span><b>${esc(S.queue[0].title)}</b></div>` : ''}</div></div>
@@ -1920,7 +1919,9 @@ function ytPanel() {
    3 s. The layer stays while episodes change; Back, the exit button or the system gesture leave it. */
 const FS = { on: false, hideT: 0 };
 const fsEl = $('#fs'), fsUi = $('#fsUi');
-const canFs = () => !!P.item && !P.ext && !P.yt && (P.real || !S.device || S.device === 'local');
+/* Shown whenever something plays (not YouTube, which plays in its own player). While a TV plays it, the
+   button brings the video to this phone, at the same moment, full screen. */
+const canFs = () => !!P.item && !P.yt;
 function fsShowUi() {
   fsUi.classList.remove('off'); clearTimeout(FS.hideT);
   FS.hideT = setTimeout(() => { if (P.playing) fsUi.classList.add('off'); }, 3000);
@@ -1934,9 +1935,17 @@ function fsDraw() {
   tick();
 }
 function enterFs() {
-  if (!canFs()) { toast('Full screen is for videos playing on this phone'); return; }
+  if (!canFs()) return;
+  const fromTv = !!P.ext || (!!S.device && S.device !== 'local' && !P.real);
   FS.on = true; fsEl.hidden = false; video.hidden = false;
   fsEl.insertBefore(video, fsUi);
+  if (fromTv) { // watch here instead: stop the TV and carry on from the same moment on the phone
+    const it = P.item, at = P.pos;
+    extCmd('stop'); P.ext = '';
+    S.device = 'local'; save();
+    playItem(it, { from: at });
+    toast('Playing on this phone');
+  }
   const req = fsEl.requestFullscreen || fsEl.webkitRequestFullscreen;
   if (req) Promise.resolve(req.call(fsEl)).then(() => screen.orientation?.lock?.('landscape')).catch(() => {});
   fsDraw(); fsShowUi();
@@ -1977,28 +1986,29 @@ function renderMirrorScreen() {
 let seekDrag = false;
 ['pointerup', 'pointercancel', 'touchend'].forEach(ev => addEventListener(ev, () => { if (seekDrag) setTimeout(() => { seekDrag = false; }, 0); }, { passive: true }));
 function tick(full) {
-  const pct = !P.live && P.dur ? Math.min(100, P.pos / P.dur * 100) : (P.item ? 100 : 0);
+  const pct = P.live ? (P.item ? 100 : 0) : P.dur ? Math.min(100, P.pos / P.dur * 100) : 0;
+  const left = () => P.dur ? '-' + fmt(Math.max(0, P.dur - P.pos)) : '--:--';
   const sk = $('#seek');
   if (sk) {
     /* The range is drawn before the length is known (0 → max 1) and the length can change, so keep it current */
     const max = String(Math.max(1, Math.round(P.dur))), off = !P.item || P.live;
     if (sk.max !== max) sk.max = max;
     if (sk.disabled !== off) sk.disabled = off;
-    if (!seekDrag) { sk.value = Math.round(P.pos); sk.style.setProperty('--p', pct + '%'); }
+    if (!seekDrag) { sk.value = P.dur || P.live ? Math.round(P.pos) : 0; sk.style.setProperty('--p', pct + '%'); }
   }
   const tp = $('#tPos'); if (tp && !seekDrag) tp.textContent = fmt(P.pos);
   if (FS.on) {
     const fsk = $('#fsSeek'), max = String(Math.max(1, Math.round(P.dur)));
     if (fsk.max !== max) fsk.max = max;
     fsk.disabled = P.live;
-    if (!seekDrag) { fsk.value = Math.round(P.pos); fsk.style.setProperty('--p', pct + '%'); $('#fsPos').textContent = fmt(P.pos); }
-    $('#fsDur').textContent = P.live ? 'LIVE' : '-' + fmt(Math.max(0, P.dur - P.pos));
+    if (!seekDrag) { fsk.value = P.dur || P.live ? Math.round(P.pos) : 0; fsk.style.setProperty('--p', pct + '%'); $('#fsPos').textContent = fmt(P.pos); }
+    $('#fsDur').textContent = P.live ? 'LIVE' : left();
   }
-  const td = $('#tDur'); if (td) td.textContent = P.live ? 'LIVE' : '-' + fmt(Math.max(0, P.dur - P.pos));
-  const ot = $('#osdTime'); if (ot) ot.textContent = P.live ? 'LIVE' : fmt(P.pos) + ' / ' + fmt(P.dur);
+  const td = $('#tDur'); if (td) td.textContent = P.live ? 'LIVE' : left();
+  const ot = $('#osdTime'); if (ot) ot.textContent = P.live ? 'LIVE' : fmt(P.pos) + (P.dur ? ' / ' + fmt(P.dur) : '');
   const ep = $('#eProg'); if (ep) ep.setAttribute('stroke-dasharray', `${P.item ? pct : 0} 100`);
   const mr = $('#miniRing'); if (mr) mr.setAttribute('stroke-dasharray', `${pct} 100`);
-  const mt = $('#miniTime'); if (mt) mt.textContent = P.live ? 'LIVE' : fmt(P.pos) + ' / ' + fmt(P.dur);
+  const mt = $('#miniTime'); if (mt) mt.textContent = P.live ? 'LIVE' : fmt(P.pos) + (P.dur ? ' / ' + fmt(P.dur) : '');
   const cue = $('#cue');
   if (cue) {
     const c = P.subs && P.subs.find(c => P.pos >= c.a && P.pos <= c.z);
