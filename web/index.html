@@ -275,6 +275,29 @@ select.btn { appearance: none; -webkit-appearance: none; border: 0; font: inheri
 .grid.rows { width: min(100cqw, calc(100cqh * 3 / var(--rows)), 460px); height: calc(min(100cqw, calc(100cqh * 3 / var(--rows)), 460px) * var(--rows) / 3); grid-template-rows: repeat(var(--rows), 1fr); }
 .hbar { display: block; height: 3px; margin-top: 6px; border-radius: 2px; background: var(--lo); overflow: hidden; }
 .hbar i { display: block; height: 100%; background: var(--warm); }
+/* Full screen player (video inside the app): its own layer, so re-rendering the page never exits it */
+#fs { position: fixed; inset: 0; z-index: 60; background: #000; color: #fff; }
+#fs video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.fs-ui { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; background: linear-gradient(to bottom, rgba(0,0,0,.65), transparent 25%, transparent 70%, rgba(0,0,0,.75)); transition: opacity .25s; }
+.fs-ui.off { opacity: 0; pointer-events: none; }
+.fs-top, .fs-bot { display: flex; align-items: center; gap: 14px; padding: max(14px, env(safe-area-inset-top, 0px)) max(18px, env(safe-area-inset-right, 0px)) 14px max(18px, env(safe-area-inset-left, 0px)); }
+.fs-bot { padding-bottom: max(16px, env(safe-area-inset-bottom, 0px)); font: 400 12px/1 var(--f-mono); }
+.fs-top b { flex: 1; min-width: 0; font: 400 17px/1.2 var(--f-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fs-mid { display: flex; justify-content: center; align-items: center; gap: 22px; }
+#fs .round { color: #fff; background: rgba(255,255,255,.12); box-shadow: none; }
+#fs .round.big { width: 72px; height: 72px; border-radius: 50%; }
+#fs .round:disabled { opacity: .3; }
+#fs input[type=range] { flex: 1; }
+#fs input[type=range]::-webkit-slider-runnable-track { box-shadow: none; background: linear-gradient(to right, #fff 0 var(--p, 0%), rgba(255,255,255,.3) var(--p, 0%)); background-size: 100% 3px; background-repeat: no-repeat; background-position: center; }
+#fs input[type=range]::-webkit-slider-thumb { background: #fff; box-shadow: none; border-radius: 50%; width: 16px; height: 16px; margin-top: -4px; }
+.screen .fsb { position: absolute; right: 10px; bottom: 10px; width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; background: rgba(0,0,0,.45); color: #fff; z-index: 2; }
+.screen .fsb svg.i { width: 20px; height: 20px; }
+.transport.six { gap: 7px; }
+/* Continue watching on the home screen */
+.home-cont { flex: none; margin: 0 calc(-1 * var(--gutter-r)) 6px calc(-1 * var(--gutter)); }
+.home-cont .label { display: block; padding: 0 var(--gutter); margin-bottom: 4px; }
+.home-cont .cont { padding-left: var(--gutter); padding-right: var(--gutter-r); }
+@media (max-height: 560px) { .home-cont { display: none; } }
 .toast { position: fixed; z-index: 30; left: 50%; transform: translateX(-50%); top: calc(14px + env(safe-area-inset-top, 0px)); max-width: calc(100% - 36px); padding: 12px 20px; border-radius: 14px; background: var(--sheet); box-shadow: 0 8px 24px var(--lo); font-size: 14px; text-align: center; }
 
 /* Landscape and short screens: side by side, tighter */
@@ -312,6 +335,9 @@ select.btn { appearance: none; -webkit-appearance: none; border: 0; font: inheri
     <symbol id="i-back" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4h4"/></symbol>
     <symbol id="i-fwd" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v4h-4"/></symbol>
     <symbol id="i-next" viewBox="0 0 24 24"><path d="M6 6l9 6-9 6z"/><path d="M18 6v12"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24"><path d="M18 6l-9 6 9 6z"/><path d="M6 6v12"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+    <symbol id="i-shrink" viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></symbol>
     <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/></symbol>
     <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 6h12M4 12h12M4 18h8M18 15v6M15 18h6"/></symbol>
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
@@ -357,6 +383,11 @@ select.btn { appearance: none; -webkit-appearance: none; border: 0; font: inheri
 </div>
 
 <video id="video" playsinline hidden></video>
+<div id="fs" hidden><div class="fs-ui" id="fsUi">
+  <div class="fs-top"><b id="fsTitle"></b><button class="round sm" data-act="fsExit" aria-label="Exit full screen"><svg class="i"><use href="#i-shrink"/></svg></button></div>
+  <div class="fs-mid" id="fsMid"></div>
+  <div class="fs-bot"><span id="fsPos">0:00</span><input type="range" id="fsSeek" min="0" max="1" value="0" aria-label="Seek"><span id="fsDur"></span></div>
+</div></div>
 <input type="file" id="subFile" accept=".srt,.vtt" hidden>
 <div class="scrim" id="scrim" hidden></div>
 <div class="toast" id="toast" role="status" hidden></div>
@@ -787,7 +818,8 @@ function playItem(item, opts = {}) {
   logHistory();
   if (!S.device && !ED) openDevices();
   if (S.device === 'remote' && !P.yt) promptRemote();
-  if (S.view === 'player') render(); else go('player');
+  if (FS.on) fsDraw();
+  else if (S.view === 'player') render(); else go('player');
 }
 function toggle() {
   if (!P.item) return;
@@ -795,7 +827,9 @@ function toggle() {
   if (P.real) P.playing ? video.play().catch(() => {}) : video.pause();
   if (ytOn()) P.playing ? Y.player.playVideo() : Y.player.pauseVideo();
   extCmd(P.playing ? 'resume' : 'pause');
+  if (!P.playing) logHistory(); // keep the place when paused
   tick(true);
+  fsDraw();
 }
 function seek(t) {
   if (!P.item || P.live) return;
@@ -804,6 +838,7 @@ function seek(t) {
   if (ytOn()) Y.player.seekTo(P.pos, true);
   extCmd('seek', P.pos);
   tick(true);
+  logHistory();
 }
 function stop() {
   logHistory();
@@ -834,7 +869,7 @@ function onEnded() {
 function logHistory(posOverride) {
   if (!P.item) return;
   const pos = posOverride ?? P.pos;
-  S.history = [{ ...P.item, at: Date.now(), pos, dur: P.live ? 0 : P.dur || P.item.dur || 0 }, ...S.history.filter(h => h.url !== P.item.url)].slice(0, ED ? 300 : 80);
+  S.history = [{ ...P.item, at: Date.now(), pos, dur: P.live ? 0 : P.dur || P.item.dur || 0 }, ...S.history.filter(h => h.url !== P.item.url)].slice(0, 300);
   save();
 }
 let lastHist = 0;
@@ -855,6 +890,7 @@ setInterval(() => {
 
 /* Keep the place when the app goes to the background or closes, so Continue watching is exact */
 addEventListener('pagehide', () => { if (P.item) logHistory(); });
+addEventListener('beforeunload', () => { if (P.item) logHistory(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && P.item) logHistory(); });
 
 /* Subtitles (SRT/VTT parsed into cues; rendered on the TV screen) */
@@ -1362,6 +1398,7 @@ function goHome() {
   render();
 }
 addEventListener('popstate', e => {
+  if (FS.on) leaveFs();
   const st = e.state || {};
   S.view = st.sb || 'home'; depth = S.view === 'home' ? 0 : st.d || 1;
   if (S.view === 'iptv' && st.tv) { S.tv = st.tv; S.chSearch = ''; }
@@ -1400,6 +1437,20 @@ const clockStr = () => timeStr();
 const ringTime = () => { const [t, ap] = timeStr().split(' '); return `${t}<tspan class="ampm" dx="6">${ap || ''}</tspan>`; };
 const dateStr = () => new Date().toLocaleDateString(LOCALE, { weekday: 'short', day: 'numeric', month: 'short' });
 
+/* Continue watching on the home screen: the latest 30 movies and episodes (one per series), newest first */
+function homeCont() {
+  const seen = new Set();
+  const list = S.history.filter(h => !h.live && !/^blob:/.test(h.url) && (h.tv || h.dur > 0)).filter(h => {
+    const k = h.ser ? 's:' + (h.tv || '') + h.ser.id : h.url; if (seen.has(k)) return false; seen.add(k); return true;
+  }).slice(0, 30);
+  if (!list.length) return '';
+  return `<div class="home-cont"><span class="label">Continue watching</span><div class="cont">${list.map(h => {
+    const done = h.dur ? Math.min(100, h.pos / h.dur * 100) : 0, img = h.logo && cssUrl(h.logo);
+    const sub = h.show ? (h.ser?.season ? 'S' + h.ser.season + ' · ' : '') + h.title : h.dur ? (h.dur - h.pos < 60 ? 'Watched' : fmt(h.dur - h.pos) + ' left') : fmt(h.pos);
+    return `<button class="cw" data-resume="${esc(h.url)}"><span class="cw-img" style="${img ? `background-image:url('${esc(img)}')` : softBg(h.show || h.title)}">${img ? '' : esc(initials(h.show || h.title))}</span>
+      <span class="cw-bar"><i style="width:${done}%"></i></span><span class="cw-t">${esc(h.show || h.title)}</span><span class="cw-s">${esc(sub)}</span></button>`;
+  }).join('')}</div></div>`;
+}
 function edTiles() {
   const m3u = acct()?.kind === 'm3u';
   return [['live', 'tv', m3u ? 'Channels' : 'Live TV'], ...(m3u ? [] : [['movies', 'play', 'Movies'], ['series', 'list', 'Series']]),
@@ -1414,6 +1465,7 @@ function edHomeView() {
         <button class="connect" id="conn" data-act="devices"></button></div>
       <div class="pad"><nav class="grid rows" style="--rows:${Math.ceil(t.length / 3)}" aria-label="IPTV">${t.map(([v, ic, l]) => `<button class="go" ${v === 'settings' ? 'data-go="settings"' : `data-tvtab="${v}"`}>${icon(ic)}<span class="label">${l}</span></button>`).join('')}</nav></div>
     </div>
+    ${homeCont()}
   </div>`;
 }
 function homeView() {
@@ -1427,6 +1479,7 @@ function homeView() {
       </div>
       <div class="pad"><nav class="grid" aria-label="Sections">${SECTIONS.map(([v, l, ic]) => `<button class="go" data-go="${v}">${icon(ic)}<span class="label">${l}</span>${v === 'queue' && S.queue.length ? `<span class="count">${S.queue.length}</span>` : ''}</button>`).join('')}</nav></div>
     </div>
+    ${homeCont()}
   </div>`;
 }
 /* The home emblem, drawn as a thin line over a softly raised disc with a warm glint (after the nubia poster).
@@ -1585,12 +1638,21 @@ function allEpisodes(a, info, id) {
   return Object.keys(info.episodes || {}).sort((x, y) => x - y).flatMap(n => asList(info.episodes[n]).map(e => episodeItem(a, info, id, n, e)));
 }
 const hasNext = () => S.queue.length > 0 || !!P.item?.ser;
-async function nextEpisode(item) {
+const hasPrev = () => !!P.item?.ser;
+/* The episode `step` places from this one in the series (+1 next, -1 previous; across seasons), or null */
+async function episodeFrom(item, step) {
   const a = S.accounts.find(x => x.id === item.tv); if (!a || !item.ser) return null;
   const k = a.id + ':series:' + item.ser.id;
   const info = XT.data[k] || (XT.data[k] = await xjson(a, 'get_series_info', '&series_id=' + encodeURIComponent(item.ser.id)));
   const all = allEpisodes(a, info, item.ser.id), i = all.findIndex(e => e.url === item.url);
-  return i >= 0 ? all[i + 1] || null : null;
+  return i >= 0 ? all[i + step] || null : null;
+}
+const nextEpisode = item => episodeFrom(item, 1);
+function prevEpisode() {
+  if (!P.item?.ser) return;
+  logHistory();
+  episodeFrom(P.item, -1).then(e => e ? (toast('Previous: ' + e.title), playItem(e)) : toast('This is the first episode'))
+    .catch(() => toast('Couldn’t load the previous episode'));
 }
 function tvSeries(a) {
   const id = S.tv.series;
@@ -1631,9 +1693,10 @@ const views = {
         <div class="np-title">${it ? esc(it.title) : 'Nothing playing'}</div></div></div>
       <div class="np-r"><div class="seek"><input type="range" id="seek" min="0" max="${Math.max(1, Math.round(P.dur))}" step="1" value="${Math.round(P.pos)}" style="--p:${pct}%" ${!it || P.live ? 'disabled' : ''} aria-label="Seek">
         <div class="times"><span id="tPos">${fmt(P.pos)}</span><span id="tDur">${P.live ? 'LIVE' : '-' + fmt(P.dur - P.pos)}</span></div></div>
-      <div class="transport">
+      <div class="transport ${hasPrev() ? 'six' : ''}">
         <button class="round" data-act="back" aria-label="Back ${S.settings.skip} seconds" ${!it ? 'disabled' : ''}>${icon('back')}</button>
         <button class="round sm" data-act="stop" aria-label="Stop" ${!it ? 'disabled' : ''}>${icon('stop')}</button>
+        ${hasPrev() ? `<button class="round sm" data-act="prevEp" aria-label="Previous episode">${icon('prev')}</button>` : ''}
         <button class="round big" data-act="toggle" aria-label="${P.playing ? 'Pause' : 'Play'}" ${!it ? 'disabled' : ''}>${icon(P.playing ? 'pause' : 'play')}</button>
         <button class="round sm" data-act="next" aria-label="${P.item?.ser && !S.queue.length ? 'Next episode' : 'Next in queue'}" ${!hasNext() ? 'disabled' : ''}>${icon('next')}</button>
         <button class="round" data-act="fwd" aria-label="Forward ${S.settings.skip} seconds" ${!it ? 'disabled' : ''}>${icon('fwd')}</button></div>
@@ -1641,6 +1704,7 @@ const views = {
         <input type="range" id="vol" min="0" max="100" value="${P.muted ? 0 : Math.round(P.vol * 100)}" style="--p:${P.muted ? 0 : P.vol * 100}%" aria-label="Volume"></div>
       <div class="pills">
         <button class="btn sm devpill" data-act="devices">${icon(dev?.icon || (S.device === 'local' ? 'phone' : 'cast'))}<span>${esc(devLabel)}</span></button>
+        ${canFs() ? `<button class="btn sm" data-act="fullscreen">${icon('expand')}Full screen</button>` : ''}
         <button class="btn sm" data-act="rate" aria-label="Playback speed"><span class="mono">${P.rate}×</span></button>
         <button class="btn sm" data-act="subs" aria-pressed="${!!P.subName}">${icon('cc')}${P.subName ? 'Off' : ''}</button></div>
       ${S.queue.length ? `<div class="note"><span class="label">Up next</span><b>${esc(S.queue[0].title)}</b></div>` : ''}</div></div>
@@ -1851,13 +1915,51 @@ function ytPanel() {
     <div class="muted" style="font-size:13px">Or on the TV: YouTube → Settings → Link with TV code.</div></div></details></section>`;
 }
 
+/* ---------- Full screen (watching on this phone) ----------
+   The video moves into its own full-screen layer with simple controls that show on a tap and hide after
+   3 s. The layer stays while episodes change; Back, the exit button or the system gesture leave it. */
+const FS = { on: false, hideT: 0 };
+const fsEl = $('#fs'), fsUi = $('#fsUi');
+const canFs = () => !!P.item && !P.ext && !P.yt && (P.real || !S.device || S.device === 'local');
+function fsShowUi() {
+  fsUi.classList.remove('off'); clearTimeout(FS.hideT);
+  FS.hideT = setTimeout(() => { if (P.playing) fsUi.classList.add('off'); }, 3000);
+}
+function fsDraw() {
+  if (!FS.on) return;
+  $('#fsTitle').textContent = P.item ? (P.item.show ? P.item.show + ' · ' : '') + P.item.title : '';
+  const b = (act, ic, label, big, off) => `<button class="round ${big ? 'big' : ''}" data-act="${act}" aria-label="${label}" ${off ? 'disabled' : ''}>${icon(ic)}</button>`;
+  $('#fsMid').innerHTML = (hasPrev() ? b('prevEp', 'prev', 'Previous episode') : '') + b('back', 'back', 'Back') + b('toggle', P.playing ? 'pause' : 'play', P.playing ? 'Pause' : 'Play', true)
+    + b('fwd', 'fwd', 'Forward') + (hasNext() ? b('next', 'next', 'Next') : '');
+  tick();
+}
+function enterFs() {
+  if (!canFs()) { toast('Full screen is for videos playing on this phone'); return; }
+  FS.on = true; fsEl.hidden = false; video.hidden = false;
+  fsEl.insertBefore(video, fsUi);
+  const req = fsEl.requestFullscreen || fsEl.webkitRequestFullscreen;
+  if (req) Promise.resolve(req.call(fsEl)).then(() => screen.orientation?.lock?.('landscape')).catch(() => {});
+  fsDraw(); fsShowUi();
+}
+function leaveFs() {
+  if (!FS.on) return;
+  FS.on = false; fsEl.hidden = true; clearTimeout(FS.hideT);
+  try { screen.orientation?.unlock?.(); } catch {}
+  if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document).catch?.(() => {});
+  render();
+}
+['fullscreenchange', 'webkitfullscreenchange'].forEach(ev => document.addEventListener(ev, () => { if (FS.on && !(document.fullscreenElement || document.webkitFullscreenElement)) leaveFs(); }));
+fsEl.addEventListener('click', e => { if (!e.target.closest('button, input')) { if (fsUi.classList.contains('off')) fsShowUi(); else if (P.playing) fsUi.classList.add('off'); } else fsShowUi(); });
+
 function renderScreen() {
   const el = $('#screen'); if (!el) return;
   const it = P.item;
   if (!it) { el.innerHTML = `<div class="idle">${S.device ? esc(devName()) : 'No screen'}</div>`; return; }
   el.innerHTML = `<div class="poster" style="${poster(it.title)}"><h3>${esc(it.title)}</h3></div>
     <div class="osd"><span><i class="live-dot" style="background:${P.playing ? 'var(--warm)' : 'rgba(255,255,255,.5)'}"></i>${esc(devName())}</span><span id="osdTime">${P.live ? 'LIVE' : fmt(P.pos) + ' / ' + fmt(P.dur)}</span></div>
-    <div class="cue" id="cue" hidden></div>`;
+    <div class="cue" id="cue" hidden></div>
+    ${canFs() ? `<button class="fsb" data-act="fullscreen" aria-label="Full screen">${icon('expand')}</button>` : ''}`;
+  if (FS.on) return tick(true);
   video.hidden = !P.real;
   el.insertBefore(video, el.querySelector('.osd'));
   tick(true);
@@ -1885,6 +1987,13 @@ function tick(full) {
     if (!seekDrag) { sk.value = Math.round(P.pos); sk.style.setProperty('--p', pct + '%'); }
   }
   const tp = $('#tPos'); if (tp && !seekDrag) tp.textContent = fmt(P.pos);
+  if (FS.on) {
+    const fsk = $('#fsSeek'), max = String(Math.max(1, Math.round(P.dur)));
+    if (fsk.max !== max) fsk.max = max;
+    fsk.disabled = P.live;
+    if (!seekDrag) { fsk.value = Math.round(P.pos); fsk.style.setProperty('--p', pct + '%'); $('#fsPos').textContent = fmt(P.pos); }
+    $('#fsDur').textContent = P.live ? 'LIVE' : '-' + fmt(Math.max(0, P.dur - P.pos));
+  }
   const td = $('#tDur'); if (td) td.textContent = P.live ? 'LIVE' : '-' + fmt(Math.max(0, P.dur - P.pos));
   const ot = $('#osdTime'); if (ot) ot.textContent = P.live ? 'LIVE' : fmt(P.pos) + ' / ' + fmt(P.dur);
   const ep = $('#eProg'); if (ep) ep.setAttribute('stroke-dasharray', `${P.item ? pct : 0} 100`);
@@ -1925,7 +2034,7 @@ function renderMini() {
 }
 
 function render() {
-  if (video.parentNode !== document.body) document.body.appendChild(video);
+  if (!FS.on && video.parentNode !== document.body) document.body.appendChild(video);
   if (mvid.parentNode !== document.body) document.body.appendChild(mvid);
   main.innerHTML = S.view === 'home' ? homeView() : sectionView(S.view);
   if (S.view === 'home') { updateConn(); tick(); }
@@ -2026,7 +2135,7 @@ document.addEventListener('click', async e => {
   if (b.dataset.go) return go(b.dataset.go);
   if (b.dataset.tvtab) return edOpen(b.dataset.tvtab);
   if (b.dataset.ask) return ask(b.dataset.ask);
-  if (b.dataset.resume) { const h = S.history.find(x => x.url === b.dataset.resume); if (h) playItem({ ...h, id: uid() }, { from: h.live ? 0 : Math.max(0, h.pos - 5) }); return; }
+  if (b.dataset.resume) { const h = S.history.find(x => x.url === b.dataset.resume); if (h) playItem({ ...h, id: uid() }, { from: h.live || (h.dur && h.pos > h.dur - 60) ? 0 : Math.max(0, h.pos - 5) }); return; }
   if (b.dataset.copyask) {
     const t = TILES.find(x => x.id === b.dataset.copyask);
     if (N.on) { e.preventDefault(); openAssistant(t.prompt()); return; }
@@ -2055,6 +2164,9 @@ document.addEventListener('click', async e => {
     case 'fwd': seek(P.pos + S.settings.skip); break;
     case 'stop': stop(); break;
     case 'next': next(); break;
+    case 'prevEp': prevEpisode(); break;
+    case 'fullscreen': enterFs(); break;
+    case 'fsExit': leaveFs(); break;
     case 'rate': {
       P.rate = RATES[(RATES.indexOf(P.rate) + 1) % RATES.length];
       video.playbackRate = P.rate; if (ytOn()) Y.player.setPlaybackRate(P.rate); extCmd('rate', P.rate);
@@ -2164,6 +2276,7 @@ document.addEventListener('submit', e => {
 });
 document.addEventListener('input', e => {
   const t = e.target;
+  if (t.id === 'fsSeek') { seekDrag = true; fsShowUi(); t.style.setProperty('--p', (t.value / t.max * 100) + '%'); $('#fsPos').textContent = fmt(+t.value); }
   if (t.id === 'seek') { seekDrag = true; t.style.setProperty('--p', (t.value / t.max * 100) + '%'); $('#tPos').textContent = fmt(+t.value); }
   if (t.id === 'vol') {
     P.vol = t.value / 100; P.muted = P.vol === 0; video.volume = P.vol; video.muted = P.muted;
@@ -2175,7 +2288,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', async e => {
   const t = e.target;
-  if (t.id === 'seek') { seekDrag = false; seek(+t.value); t.blur(); }
+  if (t.id === 'seek' || t.id === 'fsSeek') { seekDrag = false; seek(+t.value); t.blur(); }
   if (t.id?.startsWith('m-')) {
     const k = t.id.slice(2);
     M[k] = t.type === 'checkbox' ? t.checked : (k === 'fps' ? +t.value : t.value);
