@@ -109,7 +109,10 @@ class LocalServer {
         }
         StringBuilder hex = new StringBuilder();
         for (byte x : target.getBytes(StandardCharsets.UTF_8)) hex.append(String.format(Locale.US, "%02x", x));
-        return "http://127.0.0.1:" + port() + "/p/" + proxyToken + "/" + hex;
+        // Older TVs judge the format by the file name, so the link ends in one (the server ignores it).
+        String type = videoType(target), ext = type == null ? (target.split("\\?")[0].toLowerCase(Locale.US).endsWith(".m3u8") ? ".m3u8" : ".mp4")
+                : type.endsWith("matroska") ? ".mkv" : type.endsWith("mp2t") ? ".ts" : type.endsWith("msvideo") ? ".avi" : type.endsWith("webm") ? ".webm" : type.endsWith("quicktime") ? ".mov" : ".mp4";
+        return "http://127.0.0.1:" + port() + "/p/" + proxyToken + "/" + hex + "/stream" + ext;
     }
 
     private void proxy(String hexTarget, String range, boolean head, OutputStream out) throws IOException {

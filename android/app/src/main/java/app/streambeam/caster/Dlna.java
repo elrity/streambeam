@@ -453,6 +453,7 @@ class Dlna {
                 }
                 setUri(d, media);
                 startPlaying(d);
+                confirmStarted(d, media.live);
                 startPolling();
                 done.ok();
             } catch (Exception e) {
@@ -498,6 +499,32 @@ class Dlna {
     }
 
     /** Samsung and LG TVs often answer "transition not available" while they open the link: ask again. */
+    /*
+     * Older smart TVs (DLNA) often accept a link and then can't play it: they show "unsupported" and stop. Watch
+     * the screen for up to 10 s; an error, or stopping instead of starting, counts as a refusal, so the app can
+     * try again through the phone (which adds what these TVs need). Still loading after 10 s counts as started.
+     */
+    private void confirmStarted(Device d, boolean live) throws IOException, InterruptedException {
+        long start = System.currentTimeMillis();
+        int stoppedInARow = 0;
+        while (System.currentTimeMillis() - start < 10_000) {
+            Thread.sleep(700);
+            String info;
+            try {
+                info = soap(d.avUrl, d.avType, "GetTransportInfo", "");
+            } catch (IOException e) {
+                return; // this screen doesn't say: assume it's fine
+            }
+            String state = tag(info, "CurrentTransportState"), status = tag(info, "CurrentTransportStatus");
+            if ("ERROR_OCCURRED".equals(status)) throw new IOException("The screen couldn’t play this video.");
+            if ("PLAYING".equals(state) || "PAUSED_PLAYBACK".equals(state)) return;
+            // Live streams (channels, mirroring) can read as stopped while the screen buffers: only an error counts there.
+            if (!live && ("STOPPED".equals(state) || "NO_MEDIA_PRESENT".equals(state)) && System.currentTimeMillis() - start > 2000) {
+                if (++stoppedInARow >= 3) throw new IOException("The screen couldn’t play this video.");
+            } else stoppedInARow = 0;
+        }
+    }
+
     private void startPlaying(Device d) throws IOException, InterruptedException {
         IOException last = null;
         for (int attempt = 0; attempt < 4; attempt++) {
