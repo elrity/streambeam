@@ -52,7 +52,13 @@ import javax.xml.parsers.DocumentBuilderFactory;
 class Dlna {
     private static final String SSDP_HOST = "239.255.255.250";
     private static final int SSDP_PORT = 1900;
-    private static final String[] TARGETS = {"urn:schemas-upnp-org:device:MediaRenderer:1", "urn:schemas-upnp-org:service:AVTransport:1"};
+    // Receivers answer only the searches they match exactly: ask for every version, and for everything as a last
+    // resort (each answer's description is checked for AVTransport, so other devices are simply ignored).
+    private static final String[] TARGETS = {
+            "urn:schemas-upnp-org:device:MediaRenderer:1", "urn:schemas-upnp-org:service:AVTransport:1",
+            "urn:schemas-upnp-org:device:MediaRenderer:2", "urn:schemas-upnp-org:service:AVTransport:2",
+            "urn:schemas-upnp-org:device:MediaRenderer:3", "urn:schemas-upnp-org:service:AVTransport:3",
+            "upnp:rootdevice", "ssdp:all"};
     private static final long SEARCH_MS = 7000;
 
     static final class Device {
@@ -168,9 +174,16 @@ class Dlna {
             Thread.sleep(2500); // let the last descriptions arrive
         } catch (InterruptedException ignored) {
         }
-        // Forget screens that didn't answer this search (switched off, or restarted under a new id).
+        // Forget screens that didn't answer two searches in a row (switched off, or restarted under a new id). One
+        // missed search isn't enough: a slow receiver would flicker in and out of the list.
         Device keep = active;
-        if (found.values().removeIf(d -> d.seen < started && d != keep)) bridge.devicesChanged();
+        boolean changed = false;
+        for (Device d : found.values()) {
+            if (d == keep) continue;
+            if (d.seen >= started) d.misses = 0;
+            else if (++d.misses >= 2 && found.remove(d.id) != null) changed = true;
+        }
+        if (changed) bridge.devicesChanged();
     }
 
     private void searchOnce() {
@@ -246,8 +259,25 @@ class Dlna {
 
     /** Reads a device description and keeps it if it can play media (has AVTransport). */
     private void describe(String location) {
+        String xml;
         try {
-            String xml = http(location);
+            xml = http(location);
+        } catch (IOException first) {
+            try {
+                xml = http(location); // receivers starting up often miss the first request
+            } catch (IOException again) {
+                return;
+            }
+        }
+        // Some receivers send a byte-order mark or stray bytes before the XML, which the parser refuses.
+        int lt = xml.indexOf('<');
+        if (lt > 0) xml = xml.substring(lt);
+        if (!describeXml(location, xml)) describeLoose(location, xml);
+    }
+
+    /** The standard way: a full XML read of the description. False if it couldn't be read. */
+    private boolean describeXml(String location, String xml) {
+        try {
             DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
             factory.setNamespaceAware(false);
             factory.setExpandEntityReferences(false);
@@ -271,23 +301,57 @@ class Dlna {
                     d.rcUrl = new URL(baseUrl, control).toString();
                 }
             }
-            if (d.avUrl == null || deviceEl == null) return;
-            String udn = text(deviceEl, "UDN");
-            d.id = "dlna:" + (udn != null && !udn.isEmpty() ? udn : location);
-            String name = text(deviceEl, "friendlyName");
-            d.name = name != null && !name.isEmpty() ? name : "Screen";
-            String maker = text(deviceEl, "manufacturer"), model = text(deviceEl, "modelName");
-            d.model = ((maker != null ? maker : "") + " " + (model != null ? model : "")).trim();
-            d.host = new URL(location).getHost();
-            d.location = location;
-            d.seen = System.currentTimeMillis();
-            // The same screen back under a new id (its receiver app restarted): keep only the new entry.
-            Device keep = active;
-            found.values().removeIf(o -> !o.id.equals(d.id) && o != keep && o.name.equals(d.name) && o.host.equals(d.host));
-            found.put(d.id, d);
-            bridge.devicesChanged();
+            if (d.avUrl == null || deviceEl == null) return true; // read fine, but not something that plays media
+            keep(d, location, text(deviceEl, "UDN"), text(deviceEl, "friendlyName"), text(deviceEl, "manufacturer"), text(deviceEl, "modelName"));
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** For descriptions the XML reader refuses (non-standard after a receiver update): pick the fields out directly. */
+    private void describeLoose(String location, String xml) {
+        try {
+            String base = loose(xml, "URLBase");
+            URL baseUrl = new URL(base != null && !base.isEmpty() ? base : location);
+            Device d = new Device();
+            Matcher m = Pattern.compile("<(?:\\w+:)?service>(.*?)</(?:\\w+:)?service>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE).matcher(xml);
+            while (m.find()) {
+                String block = m.group(1), type = loose(block, "serviceType"), control = loose(block, "controlURL");
+                if (type == null || control == null) continue;
+                if (type.contains(":AVTransport:") && d.avUrl == null) {
+                    d.avType = type;
+                    d.avUrl = new URL(baseUrl, control).toString();
+                } else if (type.contains(":RenderingControl:") && d.rcUrl == null) {
+                    d.rcType = type;
+                    d.rcUrl = new URL(baseUrl, control).toString();
+                }
+            }
+            if (d.avUrl == null) return;
+            keep(d, location, loose(xml, "UDN"), loose(xml, "friendlyName"), loose(xml, "manufacturer"), loose(xml, "modelName"));
         } catch (Exception ignored) {
         }
+    }
+
+    private static String loose(String xml, String name) {
+        Matcher m = Pattern.compile("<(?:\\w+:)?" + name + "[^>]*>\\s*(?:<!\\[CDATA\\[)?(.*?)(?:\\]\\]>)?\\s*</(?:\\w+:)?" + name + ">", Pattern.DOTALL | Pattern.CASE_INSENSITIVE).matcher(xml);
+        return m.find() ? m.group(1).replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").trim() : null;
+    }
+
+    /** Adds (or refreshes) a screen that can play media. */
+    private void keep(Device d, String location, String udn, String name, String maker, String model) throws IOException {
+        d.id = "dlna:" + (udn != null && !udn.isEmpty() ? udn : location);
+        d.name = name != null && !name.isEmpty() ? name : "Screen";
+        d.model = ((maker != null ? maker : "") + " " + (model != null ? model : "")).trim();
+        d.host = new URL(location).getHost();
+        d.location = location;
+        d.seen = System.currentTimeMillis();
+        d.misses = 0;
+        // The same screen back under a new id (its receiver app restarted): keep only the new entry.
+        Device keep = active;
+        found.values().removeIf(o -> !o.id.equals(d.id) && o != keep && o.name.equals(d.name) && o.host.equals(d.host));
+        found.put(d.id, d);
+        bridge.devicesChanged();
     }
 
     /**
@@ -324,8 +388,12 @@ class Dlna {
                     String msg = new String(p.getData(), 0, p.getLength(), StandardCharsets.UTF_8);
                     if (!msg.startsWith("NOTIFY")) continue;
                     String nt = header(msg, "nt"), nts = header(msg, "nts"), location = header(msg, "location"), usn = header(msg, "usn");
-                    if (nt == null || !(nt.contains("MediaRenderer") || nt.contains("AVTransport"))) continue;
+                    if (nt == null) continue;
+                    // Any announcement may come from a renderer (some only announce as rootdevice or by uuid); its
+                    // description decides. Byebye only for the renderer types, so other devices can't remove a screen.
+                    boolean renderer = nt.contains("MediaRenderer") || nt.contains("AVTransport");
                     if ("ssdp:byebye".equals(nts) && usn != null) {
+                        if (!renderer) continue;
                         String udn = usn.split("::")[0];
                         Device d = found.get("dlna:" + udn);
                         if (d != null && d != active && found.remove(d.id) != null) bridge.devicesChanged();
@@ -601,8 +669,10 @@ class Dlna {
     private static String http(String url) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         try {
-            c.setConnectTimeout(3000);
-            c.setReadTimeout(4000);
+            c.setConnectTimeout(4000);
+            c.setReadTimeout(6000);
+            // Some receivers only answer clients that say they speak DLNA.
+            c.setRequestProperty("User-Agent", "Android UPnP/1.0 DLNADOC/1.50 StreamBeam/1.0");
             return read(c.getInputStream());
         } finally {
             c.disconnect();
