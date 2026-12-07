@@ -61,14 +61,17 @@ class Bridge implements WebViewCompat.WebMessageListener {
     private int mirrorId = -1;
     private String mirrorDevice;
     private Media mirrorMedia;
-    private int catchUpMinutes;
+    private int catchUpMinutes; // > 0 every so many minutes, -1 when the car falls behind, 0 off
+    private int lagChecks;
+    private long lastCatchUp, mirrorLiveAt;
+    private boolean positionSeen, lagFallback;
     /** Optional automatic Catch up while mirroring (runs here, so it keeps going while another app is open). */
     private final Runnable autoCatchUp = new Runnable() {
         @Override
         public void run() {
-            if (MirrorService.isRunning() && mirrorMedia != null && catchUpMinutes > 0) {
+            if (MirrorService.isRunning() && mirrorMedia != null && (catchUpMinutes > 0 || lagFallback)) {
                 Bridge.this.dlna.play(mirrorDevice, mirrorMedia, quiet());
-                Bridge.this.main.postDelayed(this, catchUpMinutes * 60_000L);
+                Bridge.this.main.postDelayed(this, (catchUpMinutes > 0 ? catchUpMinutes : 10) * 60_000L);
             }
         }
     };
@@ -393,8 +396,44 @@ class Bridge implements WebViewCompat.WebMessageListener {
         else activity.startService(service);
     }
 
+    /*
+     * Automatic catch up when the car actually lags: the car says how far it has played since it got its first
+     * picture, and the phone knows how long ago that was; the difference is the delay sitting in the car's buffer.
+     * Over 2.5 s three checks in a row (about 3 s) restarts the car's player at the newest picture, at most every
+     * 45 s. A car that never reports its position gets a catch up every 10 minutes instead.
+     */
+    private void checkLag(double position) {
+        long now = System.currentTimeMillis(), since = MirrorService.playingSince();
+        if (mirrorLiveAt == 0) mirrorLiveAt = now;
+        if (position > 0.5) positionSeen = true;
+        if (!positionSeen) {
+            if (!lagFallback && now - mirrorLiveAt > 30_000) { // this car doesn't say how far it has played
+                lagFallback = true;
+                main.removeCallbacks(autoCatchUp);
+                main.postDelayed(autoCatchUp, 10 * 60_000L);
+            }
+            return;
+        }
+        if (since == 0 || now - lastCatchUp < 45_000) return;
+        double delay = (now - since) / 1000.0 - position;
+        lagChecks = delay > 2.5 ? lagChecks + 1 : 0;
+        if (lagChecks >= 3 && mirrorMedia != null) {
+            lagChecks = 0;
+            lastCatchUp = now;
+            positionSeen = false; // the restarted player counts from zero again
+            mirrorLiveAt = now;
+            dlna.play(mirrorDevice, mirrorMedia, quiet());
+            mirrorEvent("caughtup", null);
+        }
+    }
+
     private void scheduleCatchUp() {
         main.removeCallbacks(autoCatchUp);
+        lagChecks = 0;
+        lastCatchUp = System.currentTimeMillis();
+        mirrorLiveAt = 0;
+        positionSeen = false;
+        lagFallback = false;
         if (catchUpMinutes > 0 && MirrorService.isRunning()) main.postDelayed(autoCatchUp, catchUpMinutes * 60_000L);
     }
 
@@ -661,6 +700,9 @@ class Bridge implements WebViewCompat.WebMessageListener {
         // The car stopped playing the mirror (its receiver closed or was switched away): stop capturing too.
         if ("ended".equals(state) && MirrorService.isRunning() && device != null && device.equals(mirrorDevice)) {
             main.post(() -> MirrorService.stop(activity));
+        }
+        if (catchUpMinutes == -1 && "playing".equals(state) && MirrorService.isRunning() && device != null && device.equals(mirrorDevice)) {
+            main.post(() -> checkLag(position));
         }
         try {
             send(new JSONObject().put("event", "status").put("deviceId", device).put("state", state)

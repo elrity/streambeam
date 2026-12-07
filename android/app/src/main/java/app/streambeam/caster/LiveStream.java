@@ -11,26 +11,57 @@ import java.util.concurrent.TimeUnit;
 /**
  * A live MPEG-TS feed served to any number of screens. Each connection starts at the next key frame
  * (one is requested as soon as it connects) and gets every frame after that. A screen that falls more
- * than a few seconds behind skips ahead to the next key frame instead of building up delay.
+ * than 0.3 s behind skips ahead to the next key frame instead of building up delay.
  */
 class LiveStream implements LocalServer.Live {
-    private static final byte[] END = new byte[0];
+    /*
+     * Like a video call, the phone never lets a screen fall behind: when the oldest piece still waiting to be sent
+     * to it is more than 0.3 s old (a weak hotspot moment), the waiting pieces are dropped and the screen resumes at
+     * the next key frame (one is asked for at once). Before, up to 1.5 s could pile up here and stay as delay.
+     */
+    private static final long MAX_WAIT_NS = 300_000_000L;
+
+    private static final class Item {
+        final byte[] data;
+        final long at;
+
+        Item(byte[] data, long at) {
+            this.data = data;
+            this.at = at;
+        }
+    }
+
+    private static final Item END_ITEM = new Item(new byte[0], 0);
 
     private final class Client {
-        final BlockingQueue<byte[]> queue = new ArrayBlockingQueue<>(240); // ~1.5 s of picture, sound and filler
+        final BlockingQueue<Item> queue = new ArrayBlockingQueue<>(240);
         boolean started;
+        volatile long since; // when this screen got its first picture (its play position counts from here)
 
         synchronized void offer(byte[] chunk, boolean key) {
+            long now = System.nanoTime();
+            Item oldest = queue.peek();
+            if (started && oldest != null && oldest != END_ITEM && now - oldest.at > MAX_WAIT_NS) drop();
             if (!started) {
                 if (!key) return;
                 started = true;
+                if (since == 0) since = System.currentTimeMillis();
             }
-            if (!queue.offer(chunk)) { // behind: drop the backlog, resume at a key frame
-                queue.clear();
-                started = false;
-                if (onClient != null) onClient.run();
-            }
+            if (!queue.offer(new Item(chunk, now))) drop();
         }
+
+        private void drop() { // behind: drop the backlog, resume at the next key frame
+            queue.clear();
+            started = false;
+            if (onClient != null) onClient.run();
+        }
+    }
+
+    /** When the newest screen got its first picture (0 if none yet): its play position counts from here. */
+    long playingSince() {
+        long newest = 0;
+        for (Client c : clients) newest = Math.max(newest, c.since);
+        return newest;
     }
 
     private final List<Client> clients = new CopyOnWriteArrayList<>();
@@ -99,10 +130,10 @@ class LiveStream implements LocalServer.Live {
         if (onClient != null) onClient.run();
         try {
             while (!closed) {
-                byte[] chunk = c.queue.poll(2, TimeUnit.SECONDS);
-                if (chunk == null) continue;
-                if (chunk == END) break;
-                out.write(chunk);
+                Item item = c.queue.poll(2, TimeUnit.SECONDS);
+                if (item == null) continue;
+                if (item == END_ITEM) break;
+                out.write(item.data);
                 out.flush();
             }
         } catch (InterruptedException e) {
@@ -117,7 +148,7 @@ class LiveStream implements LocalServer.Live {
         if (padder != null) padder.interrupt();
         for (Client c : clients) {
             c.queue.clear();
-            c.queue.offer(END);
+            c.queue.offer(END_ITEM);
         }
     }
 }

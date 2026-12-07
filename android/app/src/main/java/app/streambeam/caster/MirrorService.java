@@ -51,6 +51,12 @@ public class MirrorService extends Service {
         return running != null;
     }
 
+    /** When the screen being mirrored to got its first picture (0 if not yet). */
+    static long playingSince() {
+        MirrorService m = running;
+        return m != null && m.stream != null ? m.stream.playingSince() : 0;
+    }
+
     static void stop(Context context) {
         if (running != null) running.finish(null);
     }

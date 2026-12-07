@@ -540,9 +540,11 @@ const S = {
   m3u: store.get('m3u', SAMPLE_M3U),
   group: 'All', chSearch: '',
   local: [],
-  settings: Object.assign({ autoplay: true, skip: 10, subSize: 'Medium', resume: true, demo: false, quality: 'Auto', vlcFallback: true, vlcBridge: '', autoConnect: true, mirrorSound: true, mirrorMute: true, hotspot: true, autoCatch: 0, city: '', region: '', units: '', geminiKey: '', geminiModel: 'gemini-2.5-flash' }, store.get('settings', {})),
+  settings: Object.assign({ autoplay: true, skip: 10, subSize: 'Medium', resume: true, demo: false, quality: 'Auto', vlcFallback: true, vlcBridge: '', autoConnect: true, mirrorSound: true, mirrorMute: true, hotspot: true, autoCatch: -1, city: '', region: '', units: '', geminiKey: '', geminiModel: 'gemini-2.5-flash' }, store.get('settings', {})),
   scanning: false
 };
+/* Catch up "when it lags" is the new default, also for settings saved before it existed (they said off) */
+if (!S.settings.catchV2) { S.settings.autoCatch = -1; S.settings.catchV2 = true; }
 /* Devices saved by older versions (fixed demo ids) or demo screens after demo mode is off */
 if (/^(cc-living|roku|fire|dlna|airplay)$/.test(S.device) || (S.device.startsWith('demo-') && !S.settings.demo)) S.device = '';
 const save = () => { ['queue', 'history', 'bookmarks', 'settings', 'device', 'deviceName', 'm3u', 'accounts', 'acc'].forEach(k => store.set(k, S[k])); };
@@ -1286,6 +1288,7 @@ if (NB) {
     else if (m.event === 'mirror') {
       if (m.state === 'stopped' && N.mirror.state) { N.mirror = { state: '', at: 0 }; if (m.error) toast(m.error); render(); }
       else if (m.state === 'live' && N.mirror.state !== 'live') { N.mirror = { state: 'live', at: Date.now() }; render(); }
+      else if (m.state === 'caughtup' && !document.hidden) toast('The car fell behind: caught up');
     }
   };
 }
@@ -1718,7 +1721,7 @@ const views = {
         <div style="text-align:center"><div class="np-title">${st === 'live' ? 'On ' + esc(d?.name || 'the screen') : dlna ? 'Mirror to ' + esc(d.name) : 'Choose the car screen'}</div>
           <div class="label" style="margin-top:6px">${st === 'live' ? 'Live on the car' : dlna ? 'Your screen as a live video' : 'Tap Start to pick it'}</div>
           ${st === 'live' ? `<div class="pills" style="margin-top:12px"><button class="btn sm" data-act="mirrorResync">${icon('refresh')}Catch up</button>
-            <select id="s-autoCatch" class="btn sm" aria-label="Catch up by itself">${[[0, 'Auto: off'], [5, 'Auto: every 5 min'], [10, 'Auto: every 10 min']].map(([v, t]) => `<option value="${v}" ${+S.settings.autoCatch === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>` : ''}</div>
+            <select id="s-autoCatch" class="btn sm" aria-label="Catch up by itself">${[[-1, 'Auto: when it lags'], [0, 'Auto: off'], [5, 'Auto: every 5 min'], [10, 'Auto: every 10 min']].map(([v, t]) => `<option value="${v}" ${+S.settings.autoCatch === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>` : ''}</div>
         <div class="note">Sound plays in the car with the picture. If the car falls behind, tap Catch up. Apps that block screen recording, such as Netflix or banking apps, show black.</div>
         <section class="panel"><details class="more"><summary><span class="label">Chromecast or Miracast TV</span></summary><div class="body">
           <div class="muted" style="font-size:14px">Use Android’s own screen cast for those.</div>
@@ -2312,7 +2315,7 @@ document.addEventListener('change', async e => {
     if (k === 'theme') { setTheme(t.value === 'Dark' ? 'dark' : 'light'); return; }
     if (k === 'emblem') S.settings.emblem = t.value.toLowerCase();
     if (k === 'demo' && !t.checked && S.device.startsWith('demo-')) S.device = '';
-    if (k === 'autoCatch') { S.settings.autoCatch = +t.value; save(); if (N.mirror.state === 'live') ncall('mirrorAuto', { minutes: +t.value }).catch(() => {}); toast(+t.value ? `Catching up every ${t.value} minutes` : 'Auto catch up off'); return; }
+    if (k === 'autoCatch') { S.settings.autoCatch = +t.value; save(); if (N.mirror.state === 'live') ncall('mirrorAuto', { minutes: +t.value }).catch(() => {}); toast(+t.value === -1 ? 'Catching up whenever the car falls behind' : +t.value ? `Catching up every ${t.value} minutes` : 'Auto catch up off'); return; }
     save(); toast('Saved');
   }
   if (t.id === 'fileIn') addFiles(t.files);
