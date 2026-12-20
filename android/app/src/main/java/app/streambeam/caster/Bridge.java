@@ -325,7 +325,7 @@ class Bridge implements WebViewCompat.WebMessageListener {
 
     /* The phone stays awake for the TV until it's stopped or disconnected, or 2 minutes after a video ended with
        nothing new playing (so the next episode can still start on its own while the phone is locked). */
-    private final Runnable stopKeepAwake = () -> PlaybackService.stop(activity);
+    private final Runnable stopKeepAwake = () -> PlaybackService.stop(Bridge.this.activity);
 
     private void endKeepAwake(boolean now) {
         main.removeCallbacks(stopKeepAwake);
