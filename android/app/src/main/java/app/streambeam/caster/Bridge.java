@@ -84,6 +84,14 @@ class Bridge implements WebViewCompat.WebMessageListener {
         this.activity = activity;
         cast = CastHelper.create(activity, this);
         dlna = new Dlna(activity, this);
+        // The "Playing on the TV" notification's Stop button stops the TV too, and tells the page.
+        PlaybackService.onStop = () -> {
+            String device = active;
+            if (device == null) return;
+            if (device.startsWith("cast:")) cast.command("stop", 0, quiet());
+            else dlna.command("stop", 0, quiet());
+            status(device, "idle", 0, 0);
+        };
         dlna.listen();
         endScan = () -> {
             scanning = false;
@@ -218,6 +226,7 @@ class Bridge implements WebViewCompat.WebMessageListener {
             case "volume":
             case "rate":
             case "stop": {
+                if ("stop".equals(cmd)) endKeepAwake(true);
                 double value = a.optDouble("value", 0);
                 if (active == null) done.fail("Nothing is playing on a screen.");
                 else if (active.startsWith("cast:")) cast.command(cmd, value, done);
@@ -225,6 +234,7 @@ class Bridge implements WebViewCompat.WebMessageListener {
                 break;
             }
             case "disconnect":
+                endKeepAwake(true);
                 // Disconnecting from the screen also ends mirroring to it, which gives the phone its volume back.
                 if (MirrorService.isRunning()) {
                     mirrorStoppedByPage = true;
@@ -294,9 +304,33 @@ class Bridge implements WebViewCompat.WebMessageListener {
     }
 
     private void startPlay(String device, Media media, Done done) {
-        if (cast.has(device)) cast.play(device, media, wrap(device, done));
-        else if (dlna.has(device)) dlna.play(device, media, wrap(device, done));
+        Done playing = new Done() {
+            @Override
+            public void ok() {
+                // Keep the phone working while the TV plays, also with the phone locked.
+                main.removeCallbacks(stopKeepAwake);
+                PlaybackService.start(activity, media.title);
+                done.ok();
+            }
+
+            @Override
+            public void fail(String error) {
+                done.fail(error);
+            }
+        };
+        if (cast.has(device)) cast.play(device, media, wrap(device, playing));
+        else if (dlna.has(device)) dlna.play(device, media, wrap(device, playing));
         else done.fail("That screen isn’t available. Search again.");
+    }
+
+    /* The phone stays awake for the TV until it's stopped or disconnected, or 2 minutes after a video ended with
+       nothing new playing (so the next episode can still start on its own while the phone is locked). */
+    private final Runnable stopKeepAwake = () -> PlaybackService.stop(activity);
+
+    private void endKeepAwake(boolean now) {
+        main.removeCallbacks(stopKeepAwake);
+        if (now) PlaybackService.stop(activity);
+        else main.postDelayed(stopKeepAwake, 120_000);
     }
 
     /* ---------- Mirror to a DLNA screen: the phone screen as a live MPEG-TS video ---------- */
@@ -697,6 +731,7 @@ class Bridge implements WebViewCompat.WebMessageListener {
     }
 
     void status(String device, String state, double position, double duration) {
+        if ("ended".equals(state) && device != null && device.equals(active)) main.post(() -> endKeepAwake(false));
         // The car stopped playing the mirror (its receiver closed or was switched away): stop capturing too.
         if ("ended".equals(state) && MirrorService.isRunning() && device != null && device.equals(mirrorDevice)) {
             main.post(() -> MirrorService.stop(activity));
@@ -712,7 +747,10 @@ class Bridge implements WebViewCompat.WebMessageListener {
     }
 
     void session(String device, String state, String error) {
-        if ("ended".equals(state) && device != null && device.equals(active)) active = null;
+        if ("ended".equals(state) && device != null && device.equals(active)) {
+            active = null;
+            main.post(() -> endKeepAwake(true));
+        }
         if ("ended".equals(state) && MirrorService.isRunning() && device != null && device.equals(mirrorDevice)) {
             main.post(() -> MirrorService.stop(activity));
         }
@@ -791,6 +829,8 @@ class Bridge implements WebViewCompat.WebMessageListener {
     }
 
     void release() {
+        PlaybackService.onStop = null;
+        PlaybackService.stop(activity);
         stopMirror();
         main.removeCallbacksAndMessages(null);
         files.release();

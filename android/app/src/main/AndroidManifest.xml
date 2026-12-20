@@ -9,6 +9,9 @@
     <!-- Mirror to car screen: screen capture runs in a foreground service with a notification -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- Playing to a TV keeps working with the phone locked (a "Playing on the TV" notification meanwhile) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Mirror sound keeps recording what apps play while another app (Maps, YouTube) is in front -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -52,6 +55,10 @@
                 <data android:scheme="https" android:host="${hostName}" android:pathPrefix="${pathPrefix}" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".PlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
         <service
             android:name=".MirrorService"
             android:exported="false"
