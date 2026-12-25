@@ -116,11 +116,11 @@ textarea { width: 100%; min-height: 140px; resize: vertical; padding: 14px; bord
 .c-sub { font: 500 10px/1.4 var(--f-mono); letter-spacing: .32em; text-transform: uppercase; color: var(--muted); }
 .connect.on .c-sub { color: var(--fg); }
 /* Rity IPTV: "Connect a TV" is a clear framed button; a connected screen's name fits inside it */
-.connect.framed { width: min(86vw, 380px); margin-top: 1.2vh; padding: 14px 22px 13px; border-radius: 22px; box-shadow: var(--raise-sm); border: 1.5px solid var(--warm); gap: 5px; transition: box-shadow .15s, border-color .2s; }
+.connect.framed { --frame: #4d5057; width: min(64.5vw, 285px); margin-top: 1vh; padding: 10px 16px 10px; border-radius: 17px; box-shadow: var(--raise-sm); border: 1.5px solid var(--frame); gap: 4px; transition: box-shadow .15s; }
+[data-theme="dark"] .connect.framed { --frame: #6b6e76; }
 .connect.framed:active { box-shadow: var(--inset-sm); }
-.connect.framed.on { border-color: var(--ok); }
-.connect.framed .c-title { max-width: 100%; font-size: clamp(20px, 3.3vh, 28px); letter-spacing: .03em; }
-.connect.framed .c-sub { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: .22em; }
+.connect.framed .c-title { max-width: 100%; font-size: clamp(15px, 2.5vh, 21px); letter-spacing: .03em; }
+.connect.framed .c-sub { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 8.5px; letter-spacing: .2em; }
 .pad { flex: 1; min-height: 120px; container-type: size; display: grid; place-items: center; }
 .grid { width: min(100cqw, 100cqh, 460px); height: min(100cqw, 100cqh, 460px); display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); gap: min(16px, 4.2cqmin); padding: min(10px, 2cqmin); }
 .go { position: relative; border-radius: 22%; box-shadow: var(--raise-sm); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8%; color: var(--fg); transition: box-shadow .15s; }
@@ -829,7 +829,25 @@ function openVlcSheet(item) {
 }
 video.addEventListener('ended', () => onEnded());
 
+/* The last connected screen is the default: tapping something to watch casts to it. If it isn't connected
+   right now, the app looks for it for a few seconds (and reconnects it); when it can't be found, the video
+   plays on this phone. */
+function waitForScreen(ms) {
+  return new Promise(res => {
+    const t0 = Date.now();
+    ncall('scan', { quiet: true }).catch(() => {});
+    const iv = setInterval(() => {
+      const ok = !curDev()?.away;
+      if (ok || Date.now() - t0 > ms) { clearInterval(iv); res(ok); }
+    }, 250);
+  });
+}
 function playItem(item, opts = {}) {
+  if (!opts.looked && N.on && S.device.startsWith('n:') && S.deviceName && S.settings.autoConnect && curDev()?.away && castable(item.url)) {
+    toast('Looking for ' + S.deviceName + '…');
+    waitForScreen(4500).then(() => playItem(item, { ...opts, looked: true }));
+    return;
+  }
   if (M.stream) stopMirror();
   if (N.mirror.state) { N.mirror = { state: '', at: 0 }; ncall('mirrorStop').catch(() => {}); }
   const it = { ...item, id: item.id || uid() };
@@ -1529,9 +1547,10 @@ function emblemSvg() {
 function updateConn() {
   const c = $('#conn'); if (!c) return;
   const dev = curDev(), local = S.device === 'local';
-  const title = dev ? dev.name : local ? (ED ? 'This phone' : 'This device') : ED ? 'Connect a TV' : 'Connect';
   const away = dev?.away && N.mirror.state !== 'live';
-  const sub = N.mirror.state === 'live' ? 'Mirroring your screen' : dev ? (away ? 'Not connected · waiting for it' : `Connected${dev.kind ? ' · ' + dev.kind : ''}`) : local ? 'Playing here' : ED ? 'Tap to watch on your TV' : N.on ? 'Find a screen' : 'Choose a screen';
+  // Rity IPTV: while the last TV isn't connected, videos play on this phone, and the button says so.
+  const title = ED && away ? 'This phone' : dev ? dev.name : local ? (ED ? 'This phone' : 'This device') : ED ? 'Connect a TV' : 'Connect';
+  const sub = N.mirror.state === 'live' ? 'Mirroring your screen' : ED && away ? `${dev.name} · not connected` : dev ? (away ? 'Not connected · waiting for it' : `Connected${dev.kind ? ' · ' + dev.kind : ''}`) : local ? 'Playing here' : ED ? 'Tap to watch on your TV' : N.on ? 'Find a screen' : 'Choose a screen';
   c.className = 'connect' + (c.classList.contains('framed') ? ' framed' : '') + ((dev && !away) || local ? ' on' : '');
   c.innerHTML = `<span class="c-title">${esc(title)}</span><span class="c-sub">${esc(sub)}</span>`;
   if (c.classList.contains('framed')) { // shrink a long screen name until it fits inside the frame
@@ -1641,25 +1660,27 @@ function tvBrowse(a, t) {
   } else {
     const action = kind === 'live' ? 'get_live_categories' : kind === 'movie' ? 'get_vod_categories' : 'get_series_categories';
     cats = asList(xget(kind + ':cats', x => xjson(x, action)));
-    const cat = S.tv.cat || '';
-    const list = cat ? 'get_' + (kind === 'live' ? 'live_streams' : kind === 'movie' ? 'vod_streams' : 'series') : null;
-    key = kind + ':' + (cat || 'cats');
-    const raw = cat ? xget(kind + ':' + cat, x => xjson(x, list, '&category_id=' + encodeURIComponent(cat))) : null;
-    items = cat ? (raw && asList(raw).map(v => kind === 'series' ? { series: v.series_id, title: v.name, logo: v.cover } : xItem(a, kind, v))) : null;
+    // Movies and Series open on All categories; a search there covers every category.
+    const all = kind !== 'live' && !S.tv.cat, cat = S.tv.cat || '';
+    const list = 'get_' + (kind === 'live' ? 'live_streams' : kind === 'movie' ? 'vod_streams' : 'series');
+    key = kind + ':' + (all ? 'all' : cat || 'cats');
+    const raw = all ? xget(kind + ':all', x => xjson(x, list)) : cat ? xget(kind + ':' + cat, x => xjson(x, list, '&category_id=' + encodeURIComponent(cat))) : null;
+    items = all || cat ? (raw && asList(raw).map(v => kind === 'series' ? { series: v.series_id, title: v.name, logo: v.cover } : xItem(a, kind, v))) : null;
   }
   const q = S.chSearch.toLowerCase();
-  const shown = (items || []).filter(i => kind === 'search' || !q || (i.title || '').toLowerCase().includes(q)).slice(0, 150);
+  const matched = (items || []).filter(i => kind === 'search' || !q || (i.title || '').toLowerCase().includes(q)), shown = matched.slice(0, 150);
   XT.shown = shown;
   const err = xerr(key) || xerr(kind + ':cats');
   const catOpts = a.kind === 'm3u' ? cats.map(c => [c, c]) : cats.map(c => [c.category_id, c.category_name]);
   const title = { live: a.kind === 'm3u' ? 'Channels' : 'Live TV', movie: 'Movies', series: 'Series', search: 'Search' }[kind];
   return `${ED ? '' : `<div class="label">${title}</div>`}
-    ${kind !== 'search' ? `<div class="field">${icon('list')}<select id="tvCat" aria-label="Category"><option value="">${a.kind === 'm3u' ? 'All channels' : 'Choose a category'}</option>${catOpts.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(S.tv.cat || '') ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>` : ''}
+    ${kind !== 'search' ? `<div class="field">${icon('list')}<select id="tvCat" aria-label="Category"><option value="">${a.kind === 'm3u' ? 'All channels' : kind === 'live' ? 'Choose a category' : 'All categories'}</option>${catOpts.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(S.tv.cat || '') ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>` : ''}
     <div class="field">${icon('search')}<input id="chSearch" value="${esc(S.chSearch)}" placeholder="${kind === 'search' ? 'Search live, movies and series' : 'Search'}" aria-label="Search"></div>
     ${err ? `<div class="note warn">${esc(err)}<div class="acts"><button class="btn sm" data-act="tvRetry">Try again</button></div></div>` : ''}
     <section class="panel"><div data-list="xt">${items === null && !err ? (Object.keys(XT.loading).length ? '<div class="empty"><i class="spin" style="display:inline-block;vertical-align:middle"></i> Loading…</div>' : '<div class="empty">Choose a category.</div>')
       : shown.map((i, n) => `<button class="row" data-xi="${n}" style="width:100%;text-align:left">${thumb(i.logo ? i : { ...i, url: '' })}<div class="meta"><div class="t">${esc(i.title)}</div><div class="s">${i.series ? '<span>Series</span>' : `<span>${i.live ? 'Live' : esc(fmtOf(i.url))}</span>${i.res ? `<span>${esc(i.res)}</span>` : ''}`}</div></div><span class="round sm acc">${icon(i.series ? 'list' : 'play')}</span></button>`).join('') || '<div class="empty">Nothing here.</div>'}
-      ${items && items.length > shown.length && kind !== 'search' ? `<div class="empty">Showing ${shown.length} of ${items.length}. Search to find more.</div>` : ''}</div></section>`;
+      ${matched.length > shown.length && kind !== 'search' ? `<div class="empty">Showing ${shown.length} of ${matched.length}. ${q ? 'Type more to narrow it down.' : 'Search to find more.'}</div>` : ''}
+      ${q && S.tv.cat && kind !== 'search' && a.kind !== 'm3u' ? `<div class="empty"><button class="btn sm" data-act="tvAllCats">${icon('search')}Search “${esc(S.chSearch)}” in all categories</button></div>` : ''}</div></section>`;
 }
 /* An episode remembers its series, so ⏭ can play the next one (and the next season after the last). */
 function episodeItem(a, info, id, season, e) {
@@ -2355,6 +2376,7 @@ document.addEventListener('click', async e => {
     case 'tvMovies': tvGo({ tab: 'movies' }); break;
     case 'tvSeries': tvGo({ tab: 'series' }); break;
     case 'tvSearch': tvGo({ tab: 'search' }); $('#chSearch')?.focus(); break;
+    case 'tvAllCats': { const q = S.chSearch; if (S.tv.tab === 'live') { tvGo({ tab: 'search' }); } else tvGo({ ...S.tv, cat: '' }); S.chSearch = q; render(); break; }
     case 'tvAdd': XT.err = ''; tvGo({ tab: 'login' }); break;
     case 'tvKind': XT.kind = b.dataset.kind; XT.err = ''; render(); break;
     case 'tvAccounts': S.tv = { ...S.tv, accounts: !S.tv.accounts }; render(); break;

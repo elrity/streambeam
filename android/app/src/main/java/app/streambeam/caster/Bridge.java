@@ -129,9 +129,21 @@ class Bridge implements WebViewCompat.WebMessageListener {
                 break;
             case "connect": {
                 String device = a.getString("deviceId");
-                if (cast.has(device)) cast.connect(device, wrap(device, done));
+                if (cast.has(device)) cast.connect(device, wrap(device, new Done() {
+                    @Override
+                    public void ok() {
+                        stayConnected();
+                        done.ok();
+                    }
+
+                    @Override
+                    public void fail(String error) {
+                        done.fail(error);
+                    }
+                }));
                 else if (dlna.has(device)) {
                     active = device;
+                    stayConnected();
                     done.ok();
                 } else done.fail("That screen isn’t available. Search again.");
                 break;
@@ -308,6 +320,7 @@ class Bridge implements WebViewCompat.WebMessageListener {
             @Override
             public void ok() {
                 // Keep the phone working while the TV plays, also with the phone locked.
+                playingOnTv = true;
                 main.removeCallbacks(stopKeepAwake);
                 PlaybackService.start(activity, media.title);
                 done.ok();
@@ -323,14 +336,29 @@ class Bridge implements WebViewCompat.WebMessageListener {
         else done.fail("That screen isn’t available. Search again.");
     }
 
-    /* The phone stays awake for the TV until it's stopped or disconnected, or 2 minutes after a video ended with
-       nothing new playing (so the next episode can still start on its own while the phone is locked). */
+    /* The phone stays awake for the TV while it plays, and also while it's only connected: otherwise the phone
+       sleeps after a few idle minutes, stops answering the TV and the TV reads as disconnected. It lets go when
+       the TV is stopped or disconnected, or after 30 minutes connected with nothing playing. */
+    private static final long IDLE_KEEP_MS = 30 * 60_000L;
     private final Runnable stopKeepAwake = () -> PlaybackService.stop(Bridge.this.activity);
 
+    private volatile boolean playingOnTv;
+
     private void endKeepAwake(boolean now) {
+        playingOnTv = false;
         main.removeCallbacks(stopKeepAwake);
         if (now) PlaybackService.stop(activity);
-        else main.postDelayed(stopKeepAwake, 120_000);
+        else main.postDelayed(stopKeepAwake, IDLE_KEEP_MS);
+    }
+
+    /** Connected to a TV, nothing playing yet: keep the phone awake for it (released after 30 idle minutes). */
+    private void stayConnected() {
+        main.post(() -> {
+            if (playingOnTv) return; // already kept awake for as long as it plays
+            main.removeCallbacks(stopKeepAwake);
+            if (!PlaybackService.running) PlaybackService.start(activity, "Connected to the TV", activity.getString(R.string.app_name));
+            main.postDelayed(stopKeepAwake, IDLE_KEEP_MS);
+        });
     }
 
     /* ---------- Mirror to a DLNA screen: the phone screen as a live MPEG-TS video ---------- */

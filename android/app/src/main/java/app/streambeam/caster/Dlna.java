@@ -105,7 +105,7 @@ class Dlna {
             if (answers(d.location)) {
                 d.misses = 0;
                 d.seen = System.currentTimeMillis();
-            } else if (++d.misses >= 2 && found.remove(d.id) != null) {
+            } else if (++d.misses >= 3 && found.remove(d.id) != null) { // about 24 s without an answer
                 changed = true;
                 if (d == active) {
                     stopPolling();

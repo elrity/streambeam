@@ -20,7 +20,7 @@ import android.os.PowerManager;
  * service with a "Playing on the TV" notification (Stop button) holds the processor and Wi-Fi awake meanwhile.
  */
 public class PlaybackService extends Service {
-    static final String EXTRA_TITLE = "title", ACTION_STOP = "app.streambeam.caster.STOP_CASTING";
+    static final String EXTRA_TITLE = "title", EXTRA_HEADING = "heading", ACTION_STOP = "app.streambeam.caster.STOP_CASTING";
     private static final String CHANNEL = "casting";
     static volatile boolean running;
     /** Set by the bridge: the notification's Stop button stops the TV too. */
@@ -30,7 +30,12 @@ public class PlaybackService extends Service {
     private WifiManager.WifiLock wifiLock;
 
     static void start(Context context, String title) {
-        Intent i = new Intent(context, PlaybackService.class).putExtra(EXTRA_TITLE, title);
+        start(context, "Playing on the TV", title);
+    }
+
+    /** Also while connected to a TV with nothing playing ("Connected to the TV"), so the TV doesn't drop. */
+    static void start(Context context, String heading, String title) {
+        Intent i = new Intent(context, PlaybackService.class).putExtra(EXTRA_TITLE, title).putExtra(EXTRA_HEADING, heading);
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(i);
             else context.startService(i);
@@ -53,7 +58,8 @@ public class PlaybackService extends Service {
             return START_NOT_STICKY;
         }
         String title = intent != null ? intent.getStringExtra(EXTRA_TITLE) : null;
-        notice(title != null && !title.isEmpty() ? title : "Video");
+        String heading = intent != null ? intent.getStringExtra(EXTRA_HEADING) : null;
+        notice(heading != null ? heading : "Playing on the TV", title != null && !title.isEmpty() ? title : "Video");
         running = true;
         if (wake == null) {
             PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
@@ -74,7 +80,7 @@ public class PlaybackService extends Service {
         return START_NOT_STICKY;
     }
 
-    private void notice(String title) {
+    private void notice(String heading, String title) {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -88,7 +94,7 @@ public class PlaybackService extends Service {
         PendingIntent open = PendingIntent.getActivity(this, 4, new Intent(this, MainActivity.class),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification n = b.setSmallIcon(R.drawable.ic_stat_cast)
-                .setContentTitle("Playing on the TV")
+                .setContentTitle(heading)
                 .setContentText(title)
                 .setContentIntent(open)
                 .setOngoing(true)
