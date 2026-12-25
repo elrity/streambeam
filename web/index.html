@@ -15,8 +15,11 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@200;300;400;500&family=IBM+Plex+Mono:wght@400;500&display=swap">
-<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js"></script>
+<!-- Nothing from another site may hold up the first paint: on a Wi-Fi with no internet (a TV's or a car's
+     access point) such requests hang instead of failing, and the app stayed a white screen. The fonts load on
+     the side (the page uses the system font until they arrive) and the HLS player is a copy kept with the app. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@200;300;400;500&family=IBM+Plex+Mono:wght@400;500&display=swap" media="print" onload="this.media='all'">
+<script async src="vendor/hls.min.js" id="hlsjs"></script>
 <style>
 /* Layout: the app fills the screen exactly (no page scroll). Home = emblem + "connect" line above a square 3×3
    keypad of section buttons; landscape puts them side by side. Sections = fixed header + one content region.
@@ -112,6 +115,12 @@ textarea { width: 100%; min-height: 140px; resize: vertical; padding: 14px; bord
 .connect.on .c-title::after { background: var(--ok); border-color: var(--ok); }
 .c-sub { font: 500 10px/1.4 var(--f-mono); letter-spacing: .32em; text-transform: uppercase; color: var(--muted); }
 .connect.on .c-sub { color: var(--fg); }
+/* Rity IPTV: "Connect a TV" is a clear framed button; a connected screen's name fits inside it */
+.connect.framed { width: min(86vw, 380px); margin-top: 1.2vh; padding: 14px 22px 13px; border-radius: 22px; box-shadow: var(--raise-sm); border: 1.5px solid var(--warm); gap: 5px; transition: box-shadow .15s, border-color .2s; }
+.connect.framed:active { box-shadow: var(--inset-sm); }
+.connect.framed.on { border-color: var(--ok); }
+.connect.framed .c-title { max-width: 100%; font-size: clamp(20px, 3.3vh, 28px); letter-spacing: .03em; }
+.connect.framed .c-sub { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: .22em; }
 .pad { flex: 1; min-height: 120px; container-type: size; display: grid; place-items: center; }
 .grid { width: min(100cqw, 100cqh, 460px); height: min(100cqw, 100cqh, 460px); display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); gap: min(16px, 4.2cqmin); padding: min(10px, 2cqmin); }
 .go { position: relative; border-radius: 22%; box-shadow: var(--raise-sm); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8%; color: var(--fg); transition: box-shadow .15s; }
@@ -264,6 +273,14 @@ kbd { font: 500 11px/1 var(--f-mono); padding: 2px 6px; border-radius: 6px; box-
 select.btn { appearance: none; -webkit-appearance: none; border: 0; font: inherit; font-size: 14px; color: var(--fg); text-align: center; }
 .cont { display: flex; gap: 12px; overflow-x: auto; padding: 4px 18px 6px; scroll-snap-type: x mandatory; scrollbar-width: none; }
 .cont::-webkit-scrollbar { display: none; }
+[data-hs] { touch-action: pan-y; } /* a History row: a left swipe is ours, up and down scrolls */
+.cw[data-hs] { touch-action: pan-x; } /* a card in a sideways row: an upward swipe is ours, sideways scrolls */
+[data-hs].swiping { transition: none !important; }
+[data-hs].fly { transition: transform .28s cubic-bezier(.2,.8,.2,1), opacity .28s, margin .28s, max-width .28s, max-height .28s, flex-basis .28s, padding .28s !important; }
+[data-hs].gone { opacity: 0 !important; flex-basis: 0 !important; max-width: 0; max-height: 0; margin: 0 !important; padding-block: 0 !important; overflow: hidden; }
+.sheet .menu { display: grid; gap: 10px; padding: 8px 20px 4px; }
+.sheet .menu .btn { width: 100%; justify-content: flex-start; }
+.sheet .menu .btn.warn { color: var(--warm); }
 .cw { flex: 0 0 112px; display: grid; gap: 5px; text-align: left; scroll-snap-align: start; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; }
 .cw-img { width: 112px; height: 64px; border-radius: 12px; background: var(--disc-b) center/cover no-repeat; display: grid; place-items: center; font-weight: 600; color: var(--fg); box-shadow: 4px 5px 10px var(--lo), -3px -3px 8px var(--hi); }
 .cw-bar { height: 3px; border-radius: 2px; background: var(--lo); overflow: hidden; }
@@ -271,7 +288,7 @@ select.btn { appearance: none; -webkit-appearance: none; border: 0; font: inheri
 .cw-t { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cw-s { font-size: 11px; color: var(--muted, #8a8c92); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: -3px; }
 /* Rity IPTV edition: logo on the home screen, IPTV keypad sized to its rows, history under each section */
-.ed-logo { display: block; width: min(64vw, 30vh, 300px); aspect-ratio: 1; border-radius: 50%; filter: drop-shadow(10px 14px 16px var(--lo)) drop-shadow(-6px -6px 10px var(--hi)); }
+.ed-logo { display: block; width: min(48vw, 22.5vh, 225px); aspect-ratio: 1; border-radius: 50%; filter: drop-shadow(10px 14px 16px var(--lo)) drop-shadow(-6px -6px 10px var(--hi)); }
 .grid.rows { width: min(100cqw, calc(100cqh * 3 / var(--rows)), 460px); height: calc(min(100cqw, calc(100cqh * 3 / var(--rows)), 460px) * var(--rows) / 3); grid-template-rows: repeat(var(--rows), 1fr); }
 .hbar { display: block; height: 3px; margin-top: 6px; border-radius: 2px; background: var(--lo); overflow: hidden; }
 .hbar i { display: block; height: 100%; background: var(--warm); }
@@ -293,6 +310,7 @@ select.btn { appearance: none; -webkit-appearance: none; border: 0; font: inheri
 .screen .fsb { position: absolute; right: 10px; bottom: 10px; width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; background: rgba(0,0,0,.45); color: #fff; z-index: 2; }
 .screen .fsb svg.i { width: 20px; height: 20px; }
 .transport.six { gap: 7px; }
+.skiplbl { font: 600 15px/1 var(--f-ui); letter-spacing: .02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* Continue watching on the home screen */
 .home-cont { flex: none; margin: 0 calc(-1 * var(--gutter-r)) 6px calc(-1 * var(--gutter)); }
 .home-cont .label { display: block; padding: 0 var(--gutter); margin-bottom: 4px; }
@@ -303,7 +321,7 @@ select.btn { appearance: none; -webkit-appearance: none; border: 0; font: inheri
 /* Landscape and short screens: side by side, tighter */
 @media (orientation: landscape) and (min-width: 560px) {
   .home-body { flex-direction: row; align-items: center; gap: 4vw; }
-  .ed-logo { width: min(36vw, 54vh, 320px); }
+  .ed-logo { width: min(27vw, 40.5vh, 240px); }
   .hero { flex: 1; gap: 1.5vh; }
   .emblem-btn { width: min(38vw, 56vh, 360px); }
   .c-title { font-size: clamp(22px, 6vh, 36px); max-width: 40vw; }
@@ -563,6 +581,11 @@ function mpegtsLib() {
     document.head.appendChild(sc);
   }));
 }
+/* hls.js loads without holding up the page (async); playback waits for it, at most 6 s */
+function hlsLib() {
+  if (window.Hls) return Promise.resolve();
+  return new Promise(res => { const sc = $('#hlsjs'); const t = setTimeout(res, 6000); sc?.addEventListener('load', () => { clearTimeout(t); res(); }); sc?.addEventListener('error', () => { clearTimeout(t); res(); }); if (!sc) res(); });
+}
 function dropPlayers() {
   if (hls) { hls.destroy(); hls = null; }
   if (tsp) { try { tsp.destroy(); } catch {} tsp = null; }
@@ -669,7 +692,8 @@ function load(item, startAt = 0) {
   dropPlayers(); delete item._ts;
   video.removeAttribute('src'); video.load();
   P.yt = ytParse(item.url); P.ytState = ''; P.vidErr = false;
-  P.ext = S.device === 'vlc' && canVlc(item.url) ? 'vlc' : S.device.startsWith('n:') && castable(item.url) ? 'native' : '';
+  // A TV that is remembered but not connected right now is skipped: the video plays on this phone instead.
+  P.ext = S.device === 'vlc' && canVlc(item.url) ? 'vlc' : S.device.startsWith('n:') && !curDev()?.away && castable(item.url) ? 'native' : '';
   if (P.ext) { P.yt = null; if (Y.player && Y.ready) { try { Y.player.stopVideo(); } catch {} } Y.key = ''; if (!P.pos && item.start) P.pos = item.start; return; }
   if (Y.player && Y.ready) { try { Y.player.stopVideo(); } catch {} }
   Y.key = '';
@@ -678,6 +702,7 @@ function load(item, startAt = 0) {
   const begin = src => {
     try {
       /* hls.js whenever the browser can run it: Android's WebView says it "maybe" plays HLS itself, but often can't */
+      if (f === 'HLS' && !window.Hls && !begin.waited) { begin.waited = true; hlsLib().then(() => { if (P.item === item) begin(src); }); return; }
       if (f === 'HLS' && window.Hls && Hls.isSupported()) {
         hls = new Hls();
         let mediaRetry = 0;
@@ -816,6 +841,7 @@ function playItem(item, opts = {}) {
   if (vlcOn()) vlcPlay(it, P.pos);
   else if (nativeOn()) nativePlay(it, P.pos);
   else if (S.device === 'vlc') toast('VLC can’t open this. Playing here.');
+  else if (S.device.startsWith('n:') && curDev()?.away) toast('No screen connected. Playing on this phone.');
   else if (S.device.startsWith('n:')) toast(P.yt ? 'YouTube plays here. Use Open in YouTube to cast it.' : 'This plays here, not on the screen.');
   logHistory();
   if (!S.device && !ED) openDevices();
@@ -1450,7 +1476,7 @@ function homeCont() {
   return `<div class="home-cont"><span class="label">Continue watching</span><div class="cont">${list.map(h => {
     const done = h.dur ? Math.min(100, h.pos / h.dur * 100) : 0, img = h.logo && cssUrl(h.logo);
     const sub = h.show ? (h.ser?.season ? 'S' + h.ser.season + ' · ' : '') + h.title : h.dur ? (h.dur - h.pos < 60 ? 'Watched' : fmt(h.dur - h.pos) + ' left') : fmt(h.pos);
-    return `<button class="cw" data-resume="${esc(h.url)}"><span class="cw-img" style="${img ? `background-image:url('${esc(img)}')` : softBg(h.show || h.title)}">${img ? '' : esc(initials(h.show || h.title))}</span>
+    return `<button class="cw" data-hs="home" data-resume="${esc(h.url)}"><span class="cw-img" style="${img ? `background-image:url('${esc(img)}')` : softBg(h.show || h.title)}">${img ? '' : esc(initials(h.show || h.title))}</span>
       <span class="cw-bar"><i style="width:${done}%"></i></span><span class="cw-t">${esc(h.show || h.title)}</span><span class="cw-s">${esc(sub)}</span></button>`;
   }).join('')}</div></div>`;
 }
@@ -1462,10 +1488,10 @@ function edTiles() {
 function edHomeView() {
   const t = edTiles();
   return `<div class="view home">
-    <div class="home-top"><span class="label">${APP_NAME}</span><span class="label" id="clock">${clockStr()}</span></div>
+    <div class="home-top" style="justify-content:flex-end"><span class="label" id="clock">${clockStr()}</span></div>
     <div class="home-body">
       <div class="hero"><img class="ed-logo" src="icons/rity-iptv.webp" alt="${APP_NAME}">
-        <button class="connect" id="conn" data-act="devices"></button></div>
+        <button class="connect framed" id="conn" data-act="devices"></button></div>
       <div class="pad"><nav class="grid rows" style="--rows:${Math.ceil(t.length / 3)}" aria-label="IPTV">${t.map(([v, ic, l]) => `<button class="go" ${v === 'settings' ? 'data-go="settings"' : `data-tvtab="${v}"`}>${icon(ic)}<span class="label">${l}</span></button>`).join('')}</nav></div>
     </div>
     ${homeCont()}
@@ -1506,8 +1532,12 @@ function updateConn() {
   const title = dev ? dev.name : local ? (ED ? 'This phone' : 'This device') : ED ? 'Connect a TV' : 'Connect';
   const away = dev?.away && N.mirror.state !== 'live';
   const sub = N.mirror.state === 'live' ? 'Mirroring your screen' : dev ? (away ? 'Not connected · waiting for it' : `Connected${dev.kind ? ' · ' + dev.kind : ''}`) : local ? 'Playing here' : ED ? 'Tap to watch on your TV' : N.on ? 'Find a screen' : 'Choose a screen';
-  c.className = 'connect' + ((dev && !away) || local ? ' on' : '');
+  c.className = 'connect' + (c.classList.contains('framed') ? ' framed' : '') + ((dev && !away) || local ? ' on' : '');
   c.innerHTML = `<span class="c-title">${esc(title)}</span><span class="c-sub">${esc(sub)}</span>`;
+  if (c.classList.contains('framed')) { // shrink a long screen name until it fits inside the frame
+    const t = c.firstChild; let px = parseFloat(getComputedStyle(t).fontSize);
+    while (t.scrollWidth > t.clientWidth + 1 && px > 13) { px -= 1; t.style.fontSize = px + 'px'; }
+  }
   const label = (dev && !away) || local ? `Connected to ${title}. Change screen` : 'Connect a screen';
   c.setAttribute('aria-label', label); $('#dialBtn')?.setAttribute('aria-label', label);
 }
@@ -1543,7 +1573,7 @@ function histPanel(sec) {
     ${list.map(h => {
       const done = h.dur ? Math.min(100, h.pos / h.dur * 100) : 0;
       const left = !h.live && h.dur && h.pos > 5 ? (h.dur - h.pos < Math.min(60, h.dur * .05) ? 'Watched' : fmt(h.dur - h.pos) + ' left') : '';
-      return `<button class="row" data-resume="${esc(h.url)}" style="width:100%;text-align:left">${thumb(h.logo ? h : { ...h, url: '' })}
+      return `<button class="row" data-hs="sec:${sec}" data-resume="${esc(h.url)}" style="width:100%;text-align:left">${thumb(h.logo ? h : { ...h, url: '' })}
         <div class="meta"><div class="t">${esc(h.show || h.title)}</div><div class="s">${h.show ? `<span style="text-transform:none">${esc((h.ser?.season ? 'S' + h.ser.season + ' · ' : '') + h.title)}</span>` : ''}<span>${esc(when(h.at))}</span>${h.live ? '<span class="tag-LIVE">Live</span>' : ''}${left ? `<span>${esc(left)}</span>` : ''}</div>
         ${done ? `<span class="hbar"><i style="width:${done}%"></i></span>` : ''}</div><span class="round sm acc">${icon('play')}</span></button>`;
     }).join('')}</section>`;
@@ -1590,7 +1620,7 @@ function tvContinue() {
   const list = S.history.filter(h => h.tv && !h.live && h.pos > 30 && !(h.dur && h.pos > h.dur - 60)).slice(0, 12);
   if (!list.length) return '';
   return `<section class="panel" style="padding:14px 0 12px"><div class="panel-t" style="padding:0 18px 8px"><span class="label">Continue watching</span><div class="grow"></div><button class="btn flat sm" data-act="tvClearCont">Clear</button></div>
-    <div class="cont">${list.map(h => `<button class="cw" data-resume="${esc(h.url)}"><span class="cw-img" style="${h.logo ? `background-image:url('${esc(h.logo)}')` : softBg(h.show || h.title)}">${h.logo ? '' : esc(initials(h.show || h.title))}</span>
+    <div class="cont">${list.map(h => `<button class="cw" data-hs="cont" data-resume="${esc(h.url)}"><span class="cw-img" style="${h.logo ? `background-image:url('${esc(h.logo)}')` : softBg(h.show || h.title)}">${h.logo ? '' : esc(initials(h.show || h.title))}</span>
       <span class="cw-bar"><i style="width:${h.dur ? Math.min(100, h.pos / h.dur * 100) : 50}%"></i></span>
       <span class="cw-t">${esc(h.show || h.title)}</span><span class="cw-s">${esc(h.show ? (h.ser?.season ? 'S' + h.ser.season + ' · ' : '') + h.title : h.dur ? fmt(h.dur - h.pos) + ' left' : fmt(h.pos))}</span></button>`).join('')}</div></section>`;
 }
@@ -1696,12 +1726,12 @@ const views = {
       <div class="np-r"><div class="seek"><input type="range" id="seek" min="0" max="${Math.max(1, Math.round(P.dur))}" step="1" value="${Math.round(P.pos)}" style="--p:${pct}%" ${!it || P.live ? 'disabled' : ''} aria-label="Seek">
         <div class="times"><span id="tPos">${fmt(P.pos)}</span><span id="tDur">${P.live ? 'LIVE' : P.dur ? '-' + fmt(P.dur - P.pos) : '--:--'}</span></div></div>
       <div class="transport ${hasPrev() ? 'six' : ''}">
-        <button class="round" data-act="back" aria-label="Back ${S.settings.skip} seconds" ${!it ? 'disabled' : ''}>${icon('back')}</button>
+        <button class="round" data-act="back" aria-label="Back ${S.settings.skip} seconds" ${!it ? 'disabled' : ''}>${skipLbl(-1)}</button>
         <button class="round sm" data-act="stop" aria-label="Stop" ${!it ? 'disabled' : ''}>${icon('stop')}</button>
         ${hasPrev() ? `<button class="round sm" data-act="prevEp" aria-label="Previous episode">${icon('prev')}</button>` : ''}
         <button class="round big" data-act="toggle" aria-label="${P.playing ? 'Pause' : 'Play'}" ${!it ? 'disabled' : ''}>${icon(P.playing ? 'pause' : 'play')}</button>
         <button class="round sm" data-act="next" aria-label="${P.item?.ser && !S.queue.length ? 'Next episode' : 'Next in queue'}" ${!hasNext() ? 'disabled' : ''}>${icon('next')}</button>
-        <button class="round" data-act="fwd" aria-label="Forward ${S.settings.skip} seconds" ${!it ? 'disabled' : ''}>${icon('fwd')}</button></div>
+        <button class="round" data-act="fwd" aria-label="Forward ${S.settings.skip} seconds" ${!it ? 'disabled' : ''}>${skipLbl(1)}</button></div>
       <div class="volrow"><button class="round sm" data-act="mute" aria-label="${P.muted ? 'Unmute' : 'Mute'}" aria-pressed="${P.muted}">${icon(P.muted ? 'mute' : 'vol')}</button>
         <input type="range" id="vol" min="0" max="100" value="${P.muted ? 0 : Math.round(P.vol * 100)}" style="--p:${P.muted ? 0 : P.vol * 100}%" aria-label="Volume"></div>
       <div class="pills">
@@ -1928,10 +1958,12 @@ function fsShowUi() {
   fsUi.classList.remove('off'); clearTimeout(FS.hideT);
   FS.hideT = setTimeout(() => { if (P.playing) fsUi.classList.add('off'); }, 3000);
 }
+/* The skip buttons on both sides of the player read -10s and +10s (the skip length from Settings) */
+const skipLbl = dir => `<span class="skiplbl">${dir < 0 ? '−' : '+'}${S.settings.skip}s</span>`;
 function fsDraw() {
   if (!FS.on) return;
   $('#fsTitle').textContent = P.item ? (P.item.show ? P.item.show + ' · ' : '') + P.item.title : '';
-  const b = (act, ic, label, big, off) => `<button class="round ${big ? 'big' : ''}" data-act="${act}" aria-label="${label}" ${off ? 'disabled' : ''}>${icon(ic)}</button>`;
+  const b = (act, ic, label, big, off) => `<button class="round ${big ? 'big' : ''}" data-act="${act}" aria-label="${label}" ${off ? 'disabled' : ''}>${ic === 'back' ? skipLbl(-1) : ic === 'fwd' ? skipLbl(1) : icon(ic)}</button>`;
   $('#fsMid').innerHTML = (hasPrev() ? b('prevEp', 'prev', 'Previous episode') : '') + b('back', 'back', 'Back') + b('toggle', P.playing ? 'pause' : 'play', P.playing ? 'Pause' : 'Play', true)
     + b('fwd', 'fwd', 'Forward') + (hasNext() ? b('next', 'next', 'Next') : '');
   tick();
@@ -2059,6 +2091,7 @@ function render() {
 /* ---------- Screen picker ---------- */
 const scrim = $('#scrim');
 function closeSheet() {
+  if (sheetKind === 'hist') histRestore();
   if (sheetKind === 'devices' && N.on) ncall('stopScan').catch(() => {});
   scrim.hidden = true; sheetKind = '';
 }
@@ -2101,6 +2134,7 @@ scrim.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const act = b.dataset.act;
   if (act === 'closeDev') closeSheet();
+  else if (act === 'histOne' || act === 'histAll') histRemove(act === 'histAll');
   else if (act === 'rescan') openDevices();
   else if (act === 'vlcCopy') navigator.clipboard.writeText(vlcSheetItem.url).then(() => toast('Link copied'), () => toast('Copy blocked'));
   else if (act === 'vlcM3u') saveM3u([vlcSheetItem], vlcSheetItem.title);
@@ -2140,6 +2174,83 @@ function findItem(row) {
   return { list, arr: src, idx: src.findIndex(x => x.id === id), item: src.find(x => x.id === id) };
 }
 const RATES = [1, 1.25, 1.5, 2, .5, .75];
+
+/* ---------- Remove watched items by swiping ----------
+   A Continue watching card: swipe it up. A History row (in a list that scrolls up and down): swipe it left.
+   Holding either for half a second does the same. The item glides away and a small menu asks:
+   remove this item, or remove all of that list. Dismissing the menu brings the item back. */
+const HS_LISTS = {
+  home: h => !h.live && !/^blob:/.test(h.url) && (h.tv || h.dur > 0),
+  cont: h => h.tv && !h.live
+};
+const hsFilter = scope => HS_LISTS[scope] || (scope.startsWith('sec:') ? (sec => h => secOf(h) === sec && (sec === 'free' || h.tv === S.acc))(scope.slice(4)) : () => false);
+const HSW = { el: null, x: 0, y: 0, axis: '', on: false, used: false, hold: 0, menu: null };
+function histSwipeEnd(el, keep) {
+  if (!el) return;
+  el.classList.remove('swiping'); el.classList.add('fly');
+  if (keep) { el.style.transform = ''; el.style.opacity = ''; setTimeout(() => el.classList.remove('fly'), 300); return; }
+  el.style.transform = el.dataset.hs === 'home' || el.dataset.hs === 'cont' ? 'translateY(-90%)' : 'translateX(-60%)';
+  el.style.opacity = '.25';
+  histMenu(el);
+}
+function histMenu(el) {
+  const h = S.history.find(x => x.url === el.dataset.resume);
+  HSW.menu = el; sheetKind = 'hist';
+  const what = h ? h.show || h.title : 'this item';
+  const n = S.history.filter(hsFilter(el.dataset.hs)).length;
+  scrim.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Remove from history"><div class="grab"></div>
+    <header><span class="label grow">Remove from history</span><button class="round sm" data-act="closeDev" aria-label="Cancel">${icon('x')}</button></header>
+    <div class="opt"><b>${esc(what)}</b></div>
+    <div class="menu"><button class="btn" data-act="histOne">${icon('x')}Remove this item</button>
+      <button class="btn warn" data-act="histAll">${icon('x')}Remove all${n > 1 ? ' (' + n + ')' : ''}</button>
+      <button class="btn flat" data-act="closeDev">Cancel</button></div></div>`;
+  scrim.hidden = false;
+}
+function histRestore() { const el = HSW.menu; HSW.menu = null; if (el && el.isConnected) histSwipeEnd(el, true); }
+function histRemove(all) {
+  const el = HSW.menu; HSW.menu = null; sheetKind = ''; scrim.hidden = true;
+  if (!el) return;
+  const scope = el.dataset.hs, h = S.history.find(x => x.url === el.dataset.resume);
+  const drop = all ? hsFilter(scope)
+    : h?.ser ? x => x.ser && x.ser.id === h.ser.id && (x.tv || '') === (h.tv || '') : x => x.url === el.dataset.resume;
+  const done = () => { S.history = S.history.filter(x => !drop(x)); save(); render(); toast(all ? 'History cleared' : 'Removed'); };
+  const items = all ? [...document.querySelectorAll(`[data-hs="${scope}"]`)] : [el];
+  items.forEach(x => { x.style.maxWidth = x.offsetWidth + 'px'; x.style.maxHeight = x.offsetHeight + 'px'; x.classList.add('fly'); });
+  requestAnimationFrame(() => items.forEach(x => x.classList.add('gone')));
+  setTimeout(done, 300);
+}
+addEventListener('pointerdown', e => {
+  const el = e.target.closest('[data-hs]'); if (!el || e.button > 0) return;
+  Object.assign(HSW, { el, x: e.clientX, y: e.clientY, axis: el.classList.contains('cw') ? 'y' : 'x', on: false, used: false });
+  clearTimeout(HSW.hold);
+  HSW.hold = setTimeout(() => { if (HSW.el === el && !HSW.on) { HSW.used = true; HSW.el = null; navigator.vibrate?.(12); histSwipeEnd(el, false); } }, 550);
+}, { passive: true });
+addEventListener('pointermove', e => {
+  const el = HSW.el; if (!el) return;
+  const dx = e.clientX - HSW.x, dy = e.clientY - HSW.y;
+  const d = HSW.axis === 'y' ? dy : dx, other = HSW.axis === 'y' ? dx : dy;
+  if (!HSW.on) {
+    if (Math.abs(dx) > 8 || Math.abs(dy) > 8) clearTimeout(HSW.hold);
+    if (d < -10 && Math.abs(d) > Math.abs(other) * 1.3) { HSW.on = true; el.classList.add('swiping'); try { el.setPointerCapture(e.pointerId); } catch {} }
+    else if (Math.abs(other) > 10 || d > 10) { HSW.el = null; return; } // a scroll, not a swipe
+  }
+  if (HSW.on) {
+    const m = Math.min(0, d);
+    el.style.transform = HSW.axis === 'y' ? `translateY(${m}px)` : `translateX(${m}px)`;
+    el.style.opacity = String(Math.max(.25, 1 + m / 220));
+  }
+}, { passive: true });
+const hsUp = e => {
+  clearTimeout(HSW.hold);
+  const el = HSW.el; HSW.el = null; if (!el || !HSW.on) return;
+  HSW.on = false; HSW.used = true;
+  const d = HSW.axis === 'y' ? e.clientY - HSW.y : e.clientX - HSW.x;
+  histSwipeEnd(el, e.type === 'pointercancel' || d > -50);
+};
+addEventListener('pointerup', hsUp); addEventListener('pointercancel', hsUp);
+// the tap that ends a swipe or a hold must not also play the item
+addEventListener('click', e => { if (HSW.used && e.target.closest('[data-hs]')) { HSW.used = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+addEventListener('contextmenu', e => { if (e.target.closest('[data-hs]')) e.preventDefault(); });
 
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act],[data-go],[data-site],[data-ch],[data-group],[data-src],[data-xi],[data-ask],[data-copyask],[data-resume],[data-tvtab]');

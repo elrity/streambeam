@@ -48,7 +48,8 @@ const FILES = {
   '/icons/logo.webp': ['icons/logo.webp', 'image/webp', 'public, max-age=604800'],
   '/icons/icon-192.png': ['icons/icon-192.png', 'image/png', 'public, max-age=604800'],
   '/icons/icon-512.png': ['icons/icon-512.png', 'image/png', 'public, max-age=604800'],
-  '/icons/icon-maskable-512.png': ['icons/icon-maskable-512.png', 'image/png', 'public, max-age=604800']
+  '/icons/icon-maskable-512.png': ['icons/icon-maskable-512.png', 'image/png', 'public, max-age=604800'],
+  '/vendor/hls.min.js': ['vendor/hls.min.js', 'text/javascript; charset=utf-8', 'public, max-age=604800']
 };
 const HEADERS = {
   'X-Content-Type-Options': 'nosniff',

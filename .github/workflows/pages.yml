@@ -33,6 +33,7 @@ jobs:
           mkdir _site
           cp web/index.html web/manifest.webmanifest web/sw.js _site/
           cp -r web/icons _site/
+          cp -r web/vendor _site/
           cp -r web/furniture _site/furniture
           touch _site/.nojekyll
 

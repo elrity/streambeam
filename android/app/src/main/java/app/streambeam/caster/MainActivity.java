@@ -7,7 +7,17 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.graphics.Color;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.webkit.WebResourceError;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.GeolocationPermissions;
@@ -41,6 +51,11 @@ public class MainActivity extends Activity {
     private WebChromeClient.CustomViewCallback customCallback;
     private GeolocationPermissions.Callback geoCallback;
     private String geoOrigin;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private View offline;
+    private boolean shown;
+    /** If the page has drawn nothing after 15 s (a Wi-Fi with no internet makes requests hang), say why. */
+    private final Runnable slow = () -> { if (!shown) showOffline(); };
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -77,10 +92,61 @@ public class MainActivity extends Activity {
         }
 
         if (state != null && !IPTV) web.restoreState(state);
-        else web.loadUrl(urlFor(getIntent()));
+        else load(urlFor(getIntent()));
     }
 
     private static final boolean IPTV = "iptv".equals(BuildConfig.EDITION);
+
+    private void load(String url) {
+        shown = false;
+        hideOffline();
+        main.removeCallbacks(slow);
+        main.postDelayed(slow, 15000);
+        web.loadUrl(url);
+    }
+
+    /** Shown instead of a blank white screen when the app's page can't be reached. */
+    private void showOffline() {
+        if (offline != null) return;
+        float dp = getResources().getDisplayMetrics().density;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setBackgroundColor(Color.rgb(0xee, 0xef, 0xf1));
+        box.setPadding((int) (32 * dp), 0, (int) (32 * dp), 0);
+        TextView title = new TextView(this);
+        title.setText("Can\u2019t reach " + getString(R.string.app_name));
+        title.setTextColor(Color.rgb(0x1c, 0x1d, 0x21));
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        title.setGravity(Gravity.CENTER);
+        TextView msg = new TextView(this);
+        msg.setText("This Wi-Fi may have no internet (a TV or car access point, for example). "
+                + "Turn on mobile data or choose another Wi-Fi, then tap Try again.");
+        msg.setTextColor(Color.rgb(0x5a, 0x5c, 0x63));
+        msg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        msg.setGravity(Gravity.CENTER);
+        msg.setPadding(0, (int) (12 * dp), 0, (int) (20 * dp));
+        Button retry = new Button(this);
+        retry.setText("Try again");
+        retry.setOnClickListener(v -> load(urlFor(getIntent())));
+        Button wifi = new Button(this);
+        wifi.setText("Wi-Fi settings");
+        wifi.setOnClickListener(v -> {
+            try { startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)); } catch (ActivityNotFoundException ignored) { }
+        });
+        box.addView(title);
+        box.addView(msg);
+        box.addView(retry);
+        box.addView(wifi);
+        offline = box;
+        root.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void hideOffline() {
+        if (offline == null) return;
+        root.removeView(offline);
+        offline = null;
+    }
 
     /** Shortcuts and links open their own address inside the app; anything else opens the start page. */
     private String urlFor(Intent intent) {
@@ -99,7 +165,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        if (intent.getData() != null) web.loadUrl(urlFor(intent));
+        if (intent.getData() != null) load(urlFor(intent));
     }
 
     @Override
@@ -118,6 +184,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        main.removeCallbacks(slow);
         if (bridge != null) bridge.release();
         if (web != null) web.destroy();
         super.onDestroy();
@@ -172,6 +239,23 @@ public class MainActivity extends Activity {
     }
 
     private class Client extends WebViewClient {
+        @Override
+        public void onPageCommitVisible(WebView view, String url) {
+            // Something of the page is on screen: no white screen, so no message.
+            shown = true;
+            main.removeCallbacks(slow);
+            hideOffline();
+        }
+
+        @Override
+        public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+            if (request.isForMainFrame()) {
+                main.removeCallbacks(slow);
+                shown = false;
+                showOffline();
+            }
+        }
+
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             Uri uri = request.getUrl();
