@@ -1476,9 +1476,31 @@ addEventListener('popstate', e => {
 const main = $('#main');
 document.addEventListener('scroll', () => placeYT(), { passive: true, capture: true });
 const softBg = t => { const h = hue(t); return `background:linear-gradient(135deg,hsla(${h},45%,62%,.3),hsla(${(h + 40) % 360},40%,50%,.16))`; };
+/* Posters and logos: many IPTV servers serve them over plain http, which Android's WebView refuses on this
+   https page (the boxes stayed blank). In the app they come through the phone's own pass-through
+   (127.0.0.1 is allowed); https pictures load directly and fall back to the pass-through if they fail. */
+const IMG = { pre: '', asked: false };
+function imgPrefix() {
+  if (IMG.pre || IMG.asked || !N.on) return;
+  IMG.asked = true;
+  ncall('proxy', { url: 'http://example.invalid/x.jpg' }).then(r => {
+    const m = /^(http:\/\/127\.0\.0\.1:\d+\/p\/[0-9a-f]+\/)/.exec(r?.url || '');
+    if (m) { IMG.pre = m[1]; if (S.view === 'iptv' || S.view === 'home') render(); }
+  }).catch(() => { IMG.asked = false; });
+}
+const viaPhone = u => IMG.pre + [...new TextEncoder().encode(u)].map(b => b.toString(16).padStart(2, '0')).join('') + '/img';
+function imgSrc(u) {
+  if (!u || !/^https?:\/\//i.test(u)) return '';
+  if (/^http:/i.test(u) && N.on) { imgPrefix(); return IMG.pre ? viaPhone(u) : ''; }
+  return u;
+}
+window.imgFail = el => {
+  const u = el.dataset.u;
+  if (u && IMG.pre && !el.dataset.tried) { el.dataset.tried = '1'; el.src = viaPhone(u); } else el.remove();
+};
 const cssUrl = u => /^https?:\/\//i.test(u) ? u.replace(/["'()\\\s<>]/g, c => encodeURIComponent(c)) : '';
 function thumb(m) {
-  const logo = m.logo && cssUrl(m.logo);
+  const logo = m.logo && cssUrl(imgSrc(m.logo));
   if (logo) return `<div class="thumb" style="background:#fff url('${esc(logo)}') center/72% no-repeat"></div>`;
   const y = ytParse(m.url);
   return y && y.id
@@ -1512,7 +1534,7 @@ function homeCont() {
   }).slice(0, 30);
   if (!list.length) return '';
   return `<div class="home-cont"><span class="label">Continue watching</span><div class="cont">${list.map(h => {
-    const done = h.dur ? Math.min(100, h.pos / h.dur * 100) : 0, img = h.logo && cssUrl(h.logo);
+    const done = h.dur ? Math.min(100, h.pos / h.dur * 100) : 0, img = h.logo && cssUrl(imgSrc(h.logo));
     const sub = h.show ? (h.ser?.season ? 'S' + h.ser.season + ' · ' : '') + h.title : h.dur ? (h.dur - h.pos < 60 ? 'Watched' : fmt(h.dur - h.pos) + ' left') : fmt(h.pos);
     return `<button class="cw" data-hs="home" data-resume="${esc(h.url)}"><span class="cw-img" style="${img ? `background-image:url('${esc(img)}')` : softBg(h.show || h.title)}">${img ? '' : esc(initials(h.show || h.title))}</span>
       <span class="cw-bar"><i style="width:${done}%"></i></span><span class="cw-t">${esc(h.show || h.title)}</span><span class="cw-s">${esc(sub)}</span></button>`;
@@ -1659,7 +1681,7 @@ function tvContinue() {
   const list = S.history.filter(h => h.tv && !h.live && h.pos > 30 && !(h.dur && h.pos > h.dur - 60)).slice(0, 12);
   if (!list.length) return '';
   return `<section class="panel" style="padding:14px 0 12px"><div class="panel-t" style="padding:0 18px 8px"><span class="label">Continue watching</span><div class="grow"></div><button class="btn flat sm" data-act="tvClearCont">Clear</button></div>
-    <div class="cont">${list.map(h => `<button class="cw" data-hs="cont" data-resume="${esc(h.url)}"><span class="cw-img" style="${h.logo ? `background-image:url('${esc(h.logo)}')` : softBg(h.show || h.title)}">${h.logo ? '' : esc(initials(h.show || h.title))}</span>
+    <div class="cont">${list.map(h => `<button class="cw" data-hs="cont" data-resume="${esc(h.url)}">${(img => `<span class="cw-img" style="${img ? `background-image:url('${esc(img)}')` : softBg(h.show || h.title)}">${img ? '' : esc(initials(h.show || h.title))}</span>`)(h.logo && cssUrl(imgSrc(h.logo)))}
       <span class="cw-bar"><i style="width:${h.dur ? Math.min(100, h.pos / h.dur * 100) : 50}%"></i></span>
       <span class="cw-t">${esc(h.show || h.title)}</span><span class="cw-s">${esc(h.show ? (h.ser?.season ? 'S' + h.ser.season + ' · ' : '') + h.title : h.dur ? fmt(h.dur - h.pos) + ' left' : fmt(h.pos))}</span></button>`).join('')}</div></section>`;
 }
@@ -1704,10 +1726,10 @@ function tvBrowse(a, t) {
 }
 /* Live TV, Movies and Series as a grid: a big picture (poster, or the channel's logo) with the name under it */
 function xTile(i, n) {
-  const img = i.logo && cssUrl(i.logo), live = !!i.live && !i.series;
+  const img = imgSrc(i.logo), live = !!i.live && !i.series;
   const sub = i.series ? 'Series' : live ? 'Live' : fmtOf(i.url);
   return `<button class="xtile" data-xi="${n}" aria-label="${esc(i.title)}">
-    <span class="xt-img ${live ? 'logo' : ''}" style="${img ? '' : softBg(i.title)}">${img ? `<img src="${esc(img)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">` : ''}<b>${esc(initials(i.title))}</b>
+    <span class="xt-img ${live ? 'logo' : ''}" style="${img ? '' : softBg(i.title)}">${img ? `<img src="${esc(img)}" data-u="${esc(i.logo)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="imgFail(this)">` : ''}<b>${esc(initials(i.title))}</b>
       ${live ? '<i class="xt-live">LIVE</i>' : ''}</span>
     <span class="xt-t">${esc(i.title)}</span>${live ? '' : `<span class="xt-s">${esc(sub)}</span>`}</button>`;
 }
@@ -2559,9 +2581,30 @@ function backToLastTv() {
   if (S.view === 'home') updateConn();
   return true;
 }
+/* New versions while the app stays open: Android keeps the app alive in the background, so the page loaded
+   hours ago kept showing. Coming back to the app (and every 30 minutes) checks the published page; a newer
+   one is loaded at once when nothing is playing, or after the video stops. */
+const BUILD = '__BUILD__';
+let newerReady = false;
+function checkNewer() {
+  if (BUILD.startsWith('__') || !navigator.onLine) return;
+  fetch('./?check=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => {
+    const m = /const BUILD = '([0-9a-f]{7,40})'/.exec(t);
+    if (m && m[1] !== BUILD) { newerReady = true; reloadIfIdle(); }
+  }).catch(() => {});
+}
+function reloadIfIdle() {
+  if (!newerReady || (P.playing && P.item) || N.mirror.state || sheetKind || FS.on) return;
+  try { if (sessionStorage.getItem('sb.reloadedFor') === BUILD) return; sessionStorage.setItem('sb.reloadedFor', BUILD); } catch {}
+  location.reload();
+}
+setTimeout(checkNewer, 8000);
+setInterval(() => { if (!document.hidden) checkNewer(); }, 30 * 60000);
+setInterval(reloadIfIdle, 20000);
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
+  checkNewer();
   // Back in the app after 10 minutes or more: the same as opening it. Sooner: just look for the TV again.
   if (hiddenAt && Date.now() - hiddenAt >= 600000) backToLastTv();
   else if (N.on && S.device.startsWith('n:') && curDev()?.away && !N.scanning) ncall('scan', { quiet: true }).catch(() => {});

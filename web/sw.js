@@ -1,6 +1,6 @@
 // StreamBeam service worker: keeps the app shell available offline.
 // Live data (/gemini, /vlc) and other sites' media always go to the network.
-const CACHE = 'streambeam-v6';
+const CACHE = 'streambeam-v7';
 const SHELL = ['./', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/favicon-64.png', 'icons/logo.webp', 'icons/rity-iptv.webp', 'icons/rity-iptv-64.png', 'vendor/hls.min.js'];
 
 self.addEventListener('install', e => {
@@ -17,6 +17,7 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   if (/\/(gemini|vlc)(\/|$)/.test(url.pathname)) return;
+  if (url.searchParams.has('check')) return; // the page asking whether a newer version is published
   if (/\/furniture(\/|$)/.test(url.pathname)) return; // RoomFit has its own service worker
 
   // Pages: network first so updates arrive, cached shell when offline (shortcut URLs carry ?go=).

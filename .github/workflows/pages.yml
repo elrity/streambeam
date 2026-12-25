@@ -36,6 +36,8 @@ jobs:
           cp -r web/vendor _site/
           cp -r web/furniture _site/furniture
           touch _site/.nojekyll
+          # The page compares this with the published one to pick up new versions while it stays open.
+          sed -i "s/__BUILD__/${GITHUB_SHA::12}/" _site/index.html
 
       - uses: actions/configure-pages@v5
 
