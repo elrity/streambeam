@@ -552,6 +552,7 @@ const S = {
   notice: null,
   device: store.get('device', ''),
   deviceName: store.get('deviceName', ''),
+  lastDev: store.get('lastDev', null), // the last TV connected { id, name }: reconnected when the app opens
   queue: store.get('queue', []),
   history: store.get('history', []),
   bookmarks: store.get('bookmarks', []),
@@ -565,7 +566,7 @@ const S = {
 if (!S.settings.catchV2) { S.settings.autoCatch = -1; S.settings.catchV2 = true; }
 /* Devices saved by older versions (fixed demo ids) or demo screens after demo mode is off */
 if (/^(cc-living|roku|fire|dlna|airplay)$/.test(S.device) || (S.device.startsWith('demo-') && !S.settings.demo)) S.device = '';
-const save = () => { ['queue', 'history', 'bookmarks', 'settings', 'device', 'deviceName', 'm3u', 'accounts', 'acc'].forEach(k => store.set(k, S[k])); };
+const save = () => { ['queue', 'history', 'bookmarks', 'settings', 'device', 'deviceName', 'lastDev', 'm3u', 'accounts', 'acc'].forEach(k => store.set(k, S[k])); };
 
 /* ---------- Playback engine ---------- */
 const video = $('#video');
@@ -843,9 +844,10 @@ function waitForScreen(ms) {
   });
 }
 function playItem(item, opts = {}) {
-  if (!opts.looked && N.on && S.device.startsWith('n:') && S.deviceName && S.settings.autoConnect && curDev()?.away && castable(item.url)) {
+  if (!opts.looked && N.on && S.device.startsWith('n:') && S.deviceName && S.settings.autoConnect && curDev()?.away && castable(item.url)
+      && !(N.missedAt && Date.now() - N.missedAt < 30000)) { // a search a moment ago didn't find it: play here at once
     toast('Looking for ' + S.deviceName + '…');
-    waitForScreen(4500).then(() => playItem(item, { ...opts, looked: true }));
+    waitForScreen(3500).then(() => playItem(item, { ...opts, looked: true }));
     return;
   }
   if (M.stream) stopMirror();
@@ -1325,6 +1327,7 @@ if (NB) {
     if (m.event === 'devices') {
       N.devices = m.devices || []; N.scanning = !!m.scanning;
       adoptRemembered();
+      if (!N.scanning && curDev()?.away) N.missedAt = Date.now();
       if (sheetKind === 'devices') drawDevices();
       if (S.view === 'home') updateConn();
     } else if (m.event === 'status') onNativeStatus(m);
@@ -1364,19 +1367,20 @@ function onNativeStatus(m) {
 }
 function onNativeSession(m) {
   if (S.device !== 'n:' + m.deviceId) return;
-  if (m.state === 'ended') { if (nativeOn()) P.playing = false; toast('Disconnected from ' + devName()); render(); }
+  if (m.state === 'ended') { N.linked = ''; if (nativeOn()) P.playing = false; toast('Disconnected from ' + devName()); render(); }
   else if (m.state === 'failed') toast(m.error || 'Couldn’t connect to ' + devName());
 }
 /* The last screen used is remembered by name: a car receiver that restarts comes back under a new id,
    and one that appears on the Wi-Fi again is reconnected (Settings → Reconnect to my car or TV). */
 function adoptRemembered() {
   if (!S.deviceName || !S.settings.autoConnect) return;
-  if (S.device.startsWith('n:') && N.devices.some(d => 'n:' + d.id === S.device)) return;
   if (S.device && !S.device.startsWith('n:')) return;
-  const same = N.devices.find(d => d.name === S.deviceName);
-  if (!same) return;
-  S.device = 'n:' + same.id; save();
-  ncall('connect', { deviceId: same.id }).then(() => toast('Connected to ' + same.name)).catch(() => {});
+  // the same id if it's still there, else the same name (a receiver that restarts comes back under a new id)
+  const same = N.devices.find(d => 'n:' + d.id === S.device) || N.devices.find(d => d.name === S.deviceName);
+  if (!same || N.linked === same.id) return; // already connected in this session
+  N.linked = same.id;
+  S.device = 'n:' + same.id; S.lastDev = { id: S.device, name: same.name }; save();
+  ncall('connect', { deviceId: same.id }).then(() => toast('Connected to ' + same.name)).catch(() => { N.linked = ''; });
   if (S.view === 'home') updateConn(); else if (sheetKind !== 'devices') render();
 }
 setInterval(() => {
@@ -2139,10 +2143,13 @@ function drawDevices() {
 function pickDevice(id) {
   const d = deviceList().find(x => x.id === id);
   if (nativeOn() && S.device !== id) { extCmd('stop'); P.ext = ''; P.playing = false; }
-  S.device = id; S.deviceName = d?.name || ''; save(); closeSheet();
+  S.device = id; S.deviceName = d?.name || '';
+  if (id.startsWith('n:')) S.lastDev = { id, name: S.deviceName };
+  save(); closeSheet();
   if (id === 'remote') promptRemote();
   else if (id === 'vlc') vlcConnect().then(ok => { if (ok && P.item && canVlc(P.item.url)) playItem(P.item, { from: P.pos }); });
   else if (d?.native) {
+    N.linked = id.slice(2);
     ncall('connect', { deviceId: id.slice(2) }).then(() => {
       toast('Connected to ' + d.name);
       if (P.item && castable(P.item.url)) playItem(P.item, { from: P.pos });
@@ -2164,7 +2171,7 @@ scrim.addEventListener('click', e => {
   else if (act === 'disconnect') {
     if (S.device.startsWith('n:')) { extCmd('stop'); ncall('disconnect').catch(() => {}); P.ext = ''; P.playing = false; }
     if (N.mirror.state) N.mirror = { state: '', at: 0 }; // the app ends mirroring with the disconnect (and gives the volume back)
-    S.device = ''; S.deviceName = ''; save(); closeSheet(); toast('Disconnected'); render();
+    S.device = ''; S.deviceName = ''; S.lastDev = null; save(); closeSheet(); toast('Disconnected'); render();
   }
   else if ('dev' in b.dataset) pickDevice(b.dataset.dev);
 });
@@ -2511,6 +2518,29 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && IDL
 
 /* ---------- Boot ---------- */
 if (S.device.startsWith('n:') && !N.on) { S.device = ''; S.deviceName = ''; }
+/* Opening the app connects to the last TV by itself (Settings → Reconnect to my TV), even if the phone was
+   picked for a while last time. Until it's found, videos play on this phone. */
+if (!S.lastDev && S.device.startsWith('n:') && S.deviceName) S.lastDev = { id: S.device, name: S.deviceName };
+function backToLastTv() {
+  if (!N.on || !S.settings.autoConnect || !S.lastDev || N.mirror.state) return false;
+  if (!S.device.startsWith('n:') && S.device !== 'local' && S.device !== '') return false; // VLC, the remote: leave them
+  if (S.device !== S.lastDev.id && !(S.device.startsWith('n:') && S.deviceName === S.lastDev.name)) {
+    if (nativeOn()) return false;
+    S.device = S.lastDev.id; S.deviceName = S.lastDev.name; save();
+  }
+  if (!curDev()?.away) return false;
+  N.missedAt = 0;
+  ncall('scan', { quiet: true }).catch(() => {});
+  if (S.view === 'home') updateConn();
+  return true;
+}
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  // Back in the app after 10 minutes or more: the same as opening it. Sooner: just look for the TV again.
+  if (hiddenAt && Date.now() - hiddenAt >= 600000) backToLastTv();
+  else if (N.on && S.device.startsWith('n:') && curDev()?.away && !N.scanning) ncall('scan', { quiet: true }).catch(() => {});
+});
 {
   /* Home-screen shortcuts open ?go=<tile|section>; #<section> links work too. Back from a section returns home. */
   let goTo = new URLSearchParams(location.search).get('go') || location.hash.slice(1);
@@ -2528,7 +2558,7 @@ let hotspotAsked = true; try { hotspotAsked = !!sessionStorage.getItem('sb.hotsp
 if (N.on && !ED && S.settings.hotspot && !hotspotAsked) {
   ncall('hotspot', { openIfOff: true }).then(r => { if (r?.opened) toast('Turn on the hotspot, then come back'); }).catch(() => {});
 }
-if (N.on && S.device.startsWith('n:')) ncall('scan', { quiet: true }).catch(() => {});
+if (!backToLastTv() && N.on && S.device.startsWith('n:')) ncall('scan', { quiet: true }).catch(() => {});
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
 </script>
